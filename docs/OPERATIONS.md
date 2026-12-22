@@ -19,7 +19,7 @@ sudo apt-get install -y unzip rsync
 rm -rf /tmp/O-Caml-deploy
 mkdir -p /tmp/O-Caml-deploy
 unzip /tmp/O-Caml-deploy.zip -d /tmp/O-Caml-deploy
-cd /tmp/O-Caml-deploy
+cd /tmp/O-Caml-deploy/O-Caml
 sudo bash deploy/install_debian.sh
 ```
 
@@ -55,7 +55,7 @@ http://127.0.0.1:8765/
 后续更新版本时，把新部署包上传并解压到另一个目录，执行：
 
 ```bash
-cd /tmp/O-Caml-deploy
+cd /tmp/O-Caml-deploy/O-Caml
 sudo bash deploy/update_debian.sh
 ```
 
