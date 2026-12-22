@@ -1,0 +1,15 @@
+[Unit]
+Description=O-Caml SQLite backup
+
+[Service]
+Type=oneshot
+User=ocaml
+Group=ocaml
+WorkingDirectory=/srv/ocaml
+EnvironmentFile=/etc/ocaml/ocaml.env
+ExecStart=/srv/ocaml/.venv/bin/python manage.py backup_database --keep 14
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/ocaml

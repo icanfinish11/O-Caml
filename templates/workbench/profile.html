@@ -1,0 +1,51 @@
+{% extends 'workbench/base.html' %}
+{% block title %}个人条件 · {{ site_name }}{% endblock %}
+{% block content %}
+<header class="page-heading compact-heading">
+  <div><div class="eyebrow">CALIBRATION PROFILE · 个人条件</div><h1>先说明你站在哪里。</h1></div>
+  <p class="heading-note">同一件作品，对不同技能、预算和时间的人是完全不同的结论。这里写的不是理想中的自己，而是下一次判决可以依赖的真实条件。</p>
+</header>
+
+<div class="profile-layout">
+  <aside class="profile-summary">
+    <div class="profile-monogram">{{ profile.display_name|default:user.username|slice:':1'|upper }}</div>
+    <h2>{{ profile.display_name|default:user.username }}</h2>
+    <p>{{ profile.get_experience_level_display }} · 风险偏好：{{ profile.get_risk_tolerance_display }}</p>
+    <dl class="profile-facts">
+      <div><dt>预算上限</dt><dd>{% if profile.budget_max %}¥{{ profile.budget_max|floatformat:0 }}{% else %}未填写{% endif %}</dd></div>
+      <div><dt>每周投入</dt><dd>{% if profile.weekly_hours %}{{ profile.weekly_hours }} 小时{% else %}未填写{% endif %}</dd></div>
+      <div><dt>最近更新</dt><dd>{{ profile.updated_at|date:'Y.m.d H:i' }}</dd></div>
+    </dl>
+    <div class="profile-rule"><strong>这些条件不会进入分享快照</strong><p>它们只用于生成与你匹配的判决，公开报告不会显示预算、技能和私人资源。</p></div>
+  </aside>
+
+  <form method="post" novalidate class="profile-form">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="field-error">{{ form.non_field_errors }}</div>{% endif %}
+    <section class="form-section">
+      <div class="form-section-title"><span class="mono">01</span><div><h2>身份与能力</h2><p>写“已经独立完成过什么”，不要写“看过什么课”。</p></div></div>
+      <div class="form-grid-2">
+        <div class="field-group"><label for="{{ form.display_name.id_for_label }}">称呼</label>{{ form.display_name }}{{ form.display_name.errors }}</div>
+        <div class="field-group"><label for="{{ form.experience_level.id_for_label }}">经验水平</label>{{ form.experience_level }}{{ form.experience_level.errors }}</div>
+      </div>
+      <div class="field-group"><label for="{{ form.skills.id_for_label }}">真正能交付的技能</label>{{ form.skills }}{{ form.skills.errors }}</div>
+      <div class="field-group"><label for="{{ form.devices.id_for_label }}">设备与工具</label>{{ form.devices }}{{ form.devices.errors }}</div>
+    </section>
+    <section class="form-section">
+      <div class="form-section-title"><span class="mono">02</span><div><h2>现实约束</h2><p>预算和时间不是扫兴，它们决定最小路径有没有意义。</p></div></div>
+      <div class="form-grid-3">
+        <div class="field-group"><label for="{{ form.budget_min.id_for_label }}">预算下限（元）</label>{{ form.budget_min }}{{ form.budget_min.errors }}</div>
+        <div class="field-group"><label for="{{ form.budget_max.id_for_label }}">预算上限（元）</label>{{ form.budget_max }}{{ form.budget_max.errors }}</div>
+        <div class="field-group"><label for="{{ form.weekly_hours.id_for_label }}">每周可投入小时</label>{{ form.weekly_hours }}{{ form.weekly_hours.errors }}</div>
+      </div>
+      <div class="field-group"><label for="{{ form.risk_tolerance.id_for_label }}">风险承受</label>{{ form.risk_tolerance }}{{ form.risk_tolerance.errors }}</div>
+    </section>
+    <section class="form-section">
+      <div class="form-section-title"><span class="mono">03</span><div><h2>已有资源与目标</h2><p>已经拥有的素材、渠道、人脉和作品，都会改变最短路径。</p></div></div>
+      <div class="field-group"><label for="{{ form.resources.id_for_label }}">已有资源</label>{{ form.resources }}{{ form.resources.errors }}</div>
+      <div class="field-group"><label for="{{ form.goals.id_for_label }}">当前目标</label>{{ form.goals }}{{ form.goals.errors }}</div>
+    </section>
+    <div class="form-actions"><button type="submit" class="button button-primary button-large">保存个人条件 <span aria-hidden="true">→</span></button><span>之后每次校准仍可单独覆盖。</span></div>
+  </form>
+</div>
+{% endblock %}

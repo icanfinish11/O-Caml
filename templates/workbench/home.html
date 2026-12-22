@@ -1,0 +1,129 @@
+{% extends 'workbench/base.html' %}
+{% block title %}新建校准 · {{ site_name }}{% endblock %}
+{% block content %}
+<header class="page-heading home-heading">
+  <div>
+    <div class="eyebrow">NEW CALIBRATION · 新校准</div>
+    <h1>先别急着投入。<br><span>让证据替你冷静。</span></h1>
+  </div>
+  <p class="heading-note">{{ display_name }}，把作品、仓库、文章或一个还没成形的念头放上来。系统先取证，再找反证；没有证据时，它不会替你把猜测写成结论。</p>
+</header>
+
+<div class="command-grid">
+  <section class="command-panel" aria-labelledby="command-title">
+    <div class="panel-rule"><span>校准输入</span><span class="mono">FORM / 01</span></div>
+    <form method="post" novalidate id="calibration-form">
+      {% csrf_token %}
+      <div class="command-field {% if form.input_text.errors %}has-error{% endif %}">
+        <label for="{{ form.input_text.id_for_label }}" id="command-title">{{ form.input_text.label }}</label>
+        {{ form.input_text }}
+        <div class="input-meta">
+          <span id="url-counter">未检测到链接</span>
+          <span>支持文字 · Bilibili · GitHub · 普通文章</span>
+        </div>
+        {{ form.input_text.errors }}
+      </div>
+
+      <fieldset class="choice-section">
+        <legend><span>你要怎么看这件事</span><small>默认综合校准</small></legend>
+        <div class="mode-grid">
+          <label class="mode-card"><input type="radio" name="mode" value="comprehensive" {% if form.mode.value == 'comprehensive' or not form.mode.value %}checked{% endif %}><span class="mode-key">01</span><strong>综合校准</strong><small>案例 · 反驳 · 拆解</small></label>
+          <label class="mode-card"><input type="radio" name="mode" value="evidence" {% if form.mode.value == 'evidence' %}checked{% endif %}><span class="mode-key">02</span><strong>实证与案例</strong><small>先看现实怎么发生</small></label>
+          <label class="mode-card"><input type="radio" name="mode" value="rebuttal" {% if form.mode.value == 'rebuttal' %}checked{% endif %}><span class="mode-key">03</span><strong>反驳审查</strong><small>挑战最乐观的假设</small></label>
+          <label class="mode-card"><input type="radio" name="mode" value="teardown" {% if form.mode.value == 'teardown' %}checked{% endif %}><span class="mode-key">04</span><strong>作品拆解</strong><small>还原能力和代价</small></label>
+        </div>
+        {{ form.mode.errors }}
+      </fieldset>
+
+      <details class="conditions-drawer" {% if form.errors %}open{% endif %}>
+        <summary><span>补充条件与深度</span><small>可选，但会影响“对你是否可行”</small></summary>
+        <div class="conditions-body">
+          <div class="field-group">
+            <label for="{{ form.category.id_for_label }}">{{ form.category.label }}</label>
+            {{ form.category }}
+            <p class="field-help">不选时按文字与链接自动判断。</p>
+          </div>
+          <fieldset class="depth-fieldset">
+            <legend>{{ form.depth.label }}</legend>
+            <div class="segmented-control">
+              <label><input type="radio" name="depth" value="fast" {% if form.depth.value == 'fast' %}checked{% endif %}><span>快速初筛</span></label>
+              <label><input type="radio" name="depth" value="standard" {% if form.depth.value == 'standard' or not form.depth.value %}checked{% endif %}><span>标准验证</span></label>
+              <label><input type="radio" name="depth" value="deep" {% if form.depth.value == 'deep' %}checked{% endif %}><span>深度补证</span></label>
+            </div>
+          </fieldset>
+          <div class="form-grid-2">
+            <div class="field-group"><label for="{{ form.budget_override.id_for_label }}">{{ form.budget_override.label }}</label>{{ form.budget_override }}<p class="field-help">留空使用个人条件。</p></div>
+            <div class="field-group"><label for="{{ form.weekly_hours_override.id_for_label }}">{{ form.weekly_hours_override.label }}</label>{{ form.weekly_hours_override }}<p class="field-help">只计算你真实能拿出的时间。</p></div>
+          </div>
+          <div class="field-group"><label for="{{ form.conditions_note.id_for_label }}">{{ form.conditions_note.label }}</label>{{ form.conditions_note }}</div>
+        </div>
+      </details>
+
+      <div class="command-submit-row">
+        <p><strong>不会立刻生成鸡汤。</strong><span>系统会先显示正在读取哪些来源，再决定有没有资格下判决。</span></p>
+        <button class="button button-primary button-large" type="submit">开始现实校准 <span aria-hidden="true">↗</span></button>
+      </div>
+    </form>
+  </section>
+
+  <aside class="ledger-rail" aria-label="项目与复盘">
+    <section class="rail-section profile-callout">
+      <div class="rail-title"><span>个人条件</span><span class="mono">{{ profile_completeness }}%</span></div>
+      <div class="progress-track"><i style="width: {{ profile_completeness }}%"></i></div>
+      {% if profile_completeness < 80 %}
+      <p>条件不完整时，报告只能判断“行业上难不难”，无法判断“对你是否值得”。</p>
+      <a href="{% url 'workbench:profile' %}" class="inline-link">补齐技能、预算与时间 <span>→</span></a>
+      {% else %}
+      <p>个人基线已足够支持个性化判决。单次项目仍可单独覆盖。</p>
+      <a href="{% url 'workbench:profile' %}" class="inline-link">查看或调整条件 <span>→</span></a>
+      {% endif %}
+    </section>
+
+    {% if pending_practice %}
+    <section class="rail-section">
+      <div class="rail-title"><span>等待实践复盘</span><span class="count-seal">{{ pending_practice|length }}</span></div>
+      <div class="rail-list">
+        {% for practice in pending_practice %}
+        <a href="{% url 'workbench:project_detail' practice.pk %}" class="rail-item">
+          <span class="rail-item-type">等待真实实践</span>
+          <strong>{{ practice.title }}</strong>
+          <small>{{ practice.updated_at|date:'m.d H:i' }} 形成判决</small>
+        </a>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="rail-section recent-section">
+      <div class="rail-title"><span>最近校准</span><span class="mono">RECENT</span></div>
+      {% if recent %}
+      <div class="project-ledger">
+        {% for item in recent %}
+        <a href="{% if item.run and item.run.status == 'completed' %}{% url 'workbench:project_detail' item.project.pk %}{% elif item.run %}{% url 'workbench:run_live' item.run.pk %}{% else %}{% url 'workbench:project_detail' item.project.pk %}{% endif %}" class="project-row">
+          <span class="project-row-date mono">{{ item.project.updated_at|date:'m.d' }}</span>
+          <span class="project-row-main"><strong>{{ item.project.title }}</strong><small>{{ item.project.get_category_display }}</small></span>
+          {% if item.run and item.run.verdict %}<span class="status-chip tone-{{ item.run.verdict.tone }}">{{ item.run.verdict.get_key_display }}</span>{% elif item.run %}<span class="status-chip tone-live">{{ item.run.get_status_display }}</span>{% endif %}
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="empty-rail"><span>暂无记录</span><p>第一次校准会留在这里，作为之后复盘的基线。</p></div>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+
+<section class="evidence-ladder" aria-labelledby="evidence-ladder-title">
+  <div class="ladder-intro">
+    <div class="eyebrow">HOW EVIDENCE IS WEIGHED</div>
+    <h2 id="evidence-ladder-title">不是“搜到就算证据”。</h2>
+    <p>结论按来源等级、独立性、时间与直接程度分权。热评和播放量可以提示现象，但不能伪装成销量与成功率。</p>
+  </div>
+  <ol class="ladder-steps">
+    <li><span>T1</span><div><strong>硬证据</strong><p>源码、官方文档、真实价格、原始数据与可复现实验。</p></div></li>
+    <li><span>T2</span><div><strong>一手实践</strong><p>完整过程、问题记录、实际投入与可定位的实践结果。</p></div></li>
+    <li><span>T3</span><div><strong>二手材料</strong><p>教学、评测与媒体解释，只能辅助，不单独决定价值。</p></div></li>
+    <li><span>T4</span><div><strong>代理信号</strong><p>播放、点赞、stars 与评论。可以提示关注度，不能直接换算成收入。</p></div></li>
+  </ol>
+</section>
+{% endblock %}

@@ -1,0 +1,61 @@
+{% load static %}
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="用真实证据校准作品、软件与创作者商品想法。">
+  <title>{% block title %}{{ site_name }} · {{ site_tagline }}{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'workbench/css/app.css' %}">
+  <link rel="icon" href="{% static 'workbench/seal.svg' %}" type="image/svg+xml">
+  {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="{% url 'workbench:home' %}" aria-label="O-Caml 首页">
+        <span class="brand-seal" aria-hidden="true">O</span>
+        <span class="brand-wordmark">
+          <strong>{{ site_name }}</strong>
+          <small>{{ site_tagline }}</small>
+        </span>
+      </a>
+      {% if user.is_authenticated %}
+      <nav class="primary-nav" aria-label="主导航">
+        <a href="{% url 'workbench:home' %}" class="{% if request.resolver_match.url_name == 'home' %}is-active{% endif %}">新建校准</a>
+        <a href="{% url 'workbench:practice_index' %}" class="{% if 'practice' in request.resolver_match.url_name %}is-active{% endif %}">实践复盘{% if nav_review_count %}<span class="nav-count">{{ nav_review_count }}</span>{% endif %}</a>
+        <a href="{% url 'workbench:evidence_index' %}" class="{% if request.resolver_match.url_name == 'evidence_index' %}is-active{% endif %}">证据库</a>
+        <a href="{% url 'workbench:profile' %}" class="{% if request.resolver_match.url_name == 'profile' %}is-active{% endif %}">个人条件</a>
+        {% if user.is_staff %}<a href="{% url 'workbench:ops' %}" class="{% if request.resolver_match.url_name == 'ops' %}is-active{% endif %}">运营台</a>{% endif %}
+      </nav>
+      <div class="header-account">
+        {% if nav_active_count %}<span class="active-study" title="正在研究的任务"><i></i>{{ nav_active_count }} 项研究进行中</span>{% endif %}
+        <span class="account-name">{{ user.workbench_profile.display_name|default:user.username }}</span>
+        <form method="post" action="{% url 'workbench:logout' %}">{% csrf_token %}<button class="text-button" type="submit">退出</button></form>
+      </div>
+      {% endif %}
+    </div>
+  </header>
+
+  {% if messages %}
+  <div class="message-stack" role="status" aria-live="polite">
+    {% for message in messages %}<div class="message message-{{ message.tags|default:'info' }}">{{ message }}</div>{% endfor %}
+  </div>
+  {% endif %}
+
+  <main id="main" class="{% block main_class %}page-shell{% endblock %}">
+    {% block content %}{% endblock %}
+  </main>
+
+  {% if user.is_authenticated %}
+  <footer class="site-footer">
+    <span>{{ site_name }} / {{ site_tagline }}</span>
+    <span>证据优先 · 结论有条件 · 实践后再判断</span>
+  </footer>
+  {% endif %}
+  <script src="{% static 'workbench/js/app.js' %}" defer></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

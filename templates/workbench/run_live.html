@@ -1,0 +1,67 @@
+{% extends 'workbench/base.html' %}
+{% block title %}研究播报 · {{ run.project.title }}{% endblock %}
+{% block content %}
+<div class="research-page"
+     id="research-app"
+     data-run-id="{{ run.pk }}"
+     data-status-url="{% url 'workbench:run_status' run.pk %}"
+     data-initial-status="{{ run.status }}"
+     data-initial-seq="{{ initial_seq }}">
+  <header class="research-header">
+    <div>
+      <div class="eyebrow">RESEARCH BROADCAST · 研究播报</div>
+      <h1>{{ run.project.title }}</h1>
+      <p>{{ run.get_mode_display }} / {{ run.get_depth_display }}<span class="dot-sep">·</span>证据门槛：至少两类独立来源，含 T1/T2</p>
+    </div>
+    <div class="research-header-actions">
+      <a class="button button-ghost" href="{% url 'workbench:home' %}">回到校准台</a>
+      {% if run.status == 'failed' or run.status == 'cancelled' %}<a class="button button-ghost" href="{% url 'workbench:project_detail' run.project.pk %}">查看已保留材料</a>{% endif %}
+      {% if not run.is_terminal %}
+      <form method="post" action="{% url 'workbench:run_cancel' run.pk %}">{% csrf_token %}<button class="button button-quiet-danger" type="submit">取消任务</button></form>
+      {% endif %}
+    </div>
+  </header>
+
+  <div class="research-metrics" aria-label="任务状态">
+    <div class="metric-block"><span>当前阶段</span><strong id="live-stage">{{ run.current_stage }}</strong></div>
+    <div class="metric-block"><span>状态</span><strong id="live-status">{{ run.get_status_display }}</strong></div>
+    <div class="metric-block"><span>已取得证据</span><strong><span id="live-evidence">{{ run.evidence_count }}</span><small> 条</small></strong></div>
+    <div class="metric-block metric-progress"><span>研究进度</span><strong><span id="live-progress">{{ run.progress }}</span><small>%</small></strong><div class="progress-track"><i id="live-progress-bar" style="width: {{ run.progress }}%"></i></div></div>
+  </div>
+
+  <div class="research-layout">
+    <aside class="research-stage-rail">
+      <div class="rail-title"><span>审计阶段</span><span class="mono">TRACE</span></div>
+      <ol class="stage-list" id="stage-list">
+        <li data-stage="researching"><span>01</span><div><strong>读取来源</strong><small>只记录可定位事实</small></div></li>
+        <li data-stage="verifying"><span>02</span><div><strong>核验门槛</strong><small>独立性、等级与冲突</small></div></li>
+        <li data-stage="drafting"><span>03</span><div><strong>形成判决</strong><small>证据表与最小路径</small></div></li>
+        <li data-stage="completed"><span>04</span><div><strong>完成</strong><small>进入完整报告</small></div></li>
+      </ol>
+      <div class="rail-footnote"><strong>这里不会展示什么</strong><p>模型私有思维链不会出现。你看到的是可审计的阶段摘要、来源与判断变化。</p></div>
+    </aside>
+
+    <section class="broadcast-panel" aria-labelledby="broadcast-title">
+      <div class="broadcast-head">
+        <div><span class="live-pulse" aria-hidden="true"></span><h2 id="broadcast-title">研究记录</h2></div>
+        <span class="mono" id="last-updated">实时</span>
+      </div>
+      <div class="event-stream" id="event-stream" aria-live="polite">
+        {% for event in events %}
+        <article class="event-item event-{{ event.event_type }}" data-seq="{{ event.sequence }}">
+          <div class="event-marker"><i></i></div>
+          <div class="event-body">
+            <div class="event-meta"><span>{{ event.get_event_type_display }}</span><time>{{ event.created_at|date:'H:i:s' }}</time></div>
+            <h3>{{ event.title }}</h3>
+            {% if event.detail %}<p>{{ event.detail }}</p>{% endif %}
+          </div>
+        </article>
+        {% empty %}
+        <div class="empty-stream" id="empty-stream"><span>等待第一条记录</span><p>后台 Worker 领取任务后，会在这里留下第一条审计事件。</p></div>
+        {% endfor %}
+      </div>
+      <noscript><p class="noscript-note">此页面需要 JavaScript 自动刷新；也可以手动刷新页面查看最新进度。</p></noscript>
+    </section>
+  </div>
+</div>
+{% endblock %}

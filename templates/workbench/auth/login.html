@@ -1,0 +1,41 @@
+{% extends 'workbench/base.html' %}
+{% block title %}登录 · {{ site_name }}{% endblock %}
+{% block body_class %}auth-body{% endblock %}
+{% block main_class %}auth-shell{% endblock %}
+{% block content %}
+<section class="auth-manifesto" aria-labelledby="auth-title">
+  <div class="eyebrow">EVIDENCE BEFORE ACTION</div>
+  <h1 id="auth-title">先别急着投入。<br>让证据替你冷静。</h1>
+  <p>这里不替你打鸡血，也不靠一句“我觉得可以”替你下决定。它找事实、摆反证、标出未知，再把下一步缩到真正能完成的最小实践。</p>
+  <div class="evidence-scale" aria-label="证据等级">
+    <span><b>T1</b> 原始事实</span>
+    <span><b>T2</b> 一手实践</span>
+    <span><b>T3</b> 二手解释</span>
+    <span><b>T4</b> 代理信号</span>
+  </div>
+</section>
+<section class="auth-panel" aria-labelledby="login-heading">
+  <div class="auth-card">
+    <div class="section-index">01 / 进入工作台</div>
+    <h2 id="login-heading">登录</h2>
+    <p class="form-intro">继续查看你的校准档案与实践结果。</p>
+    <form method="post" novalidate class="form-stack">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      {% if form.non_field_errors %}<div class="field-error">{{ form.non_field_errors }}</div>{% endif %}
+      <div class="field-group">
+        <label for="{{ form.username.id_for_label }}">{{ form.username.label }}</label>
+        {{ form.username }}
+        {{ form.username.errors }}
+      </div>
+      <div class="field-group">
+        <label for="{{ form.password.id_for_label }}">{{ form.password.label }}</label>
+        {{ form.password }}
+        {{ form.password.errors }}
+      </div>
+      <button type="submit" class="button button-primary button-full">进入现实校准台 <span aria-hidden="true">→</span></button>
+    </form>
+    <p class="auth-alt">已有邀请码？<a href="{% url 'workbench:register' %}">创建账号</a></p>
+  </div>
+</section>
+{% endblock %}

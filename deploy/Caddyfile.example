@@ -1,0 +1,26 @@
+# Initial single-host deployment. Bind a domain and enable automatic TLS before inviting users.
+:80 {
+    encode zstd gzip
+    request_body {
+        max_size 8MB
+    }
+
+    # Administration is intentionally unavailable on the public listener.
+    # Use: ssh -L 8000:127.0.0.1:8000 ocaml@SERVER, then open http://127.0.0.1:8000/django-admin/
+    @private path /django-admin /django-admin/* /ops /ops/*
+    respond @private 404
+
+    handle_path /static/* {
+        root * /srv/ocaml/staticfiles
+        file_server
+    }
+
+    reverse_proxy 127.0.0.1:8000
+
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy same-origin
+        -Server
+    }
+}

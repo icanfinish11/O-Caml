@@ -4,6 +4,7 @@ private/
 # Secrets and local configuration
 .env
 .env.*
+!.env.example
 private-file.txt
 *.pem
 *.key

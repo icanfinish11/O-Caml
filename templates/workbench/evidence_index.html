@@ -1,0 +1,21 @@
+{% extends 'workbench/base.html' %}
+{% block title %}证据库 · {{ site_name }}{% endblock %}
+{% block content %}
+<header class="page-heading compact-heading"><div><div class="eyebrow">EVIDENCE ARCHIVE · 证据库</div><h1>每一页都留着来路。</h1></div><p class="heading-note">这里汇集你参与过的研究来源。播放、stars 与评论只做代理信号，不会被写成销量或价值。</p></header>
+<form method="get" class="filter-bar">
+  <label>等级<select name="tier" class="field-select"><option value="">全部</option><option value="1" {% if selected_tier == '1' %}selected{% endif %}>T1 硬证据</option><option value="2" {% if selected_tier == '2' %}selected{% endif %}>T2 一手实践</option><option value="3" {% if selected_tier == '3' %}selected{% endif %}>T3 二手材料</option><option value="4" {% if selected_tier == '4' %}selected{% endif %}>T4 弱证据</option></select></label>
+  <label>来源<select name="type" class="field-select"><option value="">全部</option>{% for item in source_types %}<option value="{{ item }}" {% if selected_type == item %}selected{% endif %}>{{ item }}</option>{% endfor %}</select></label>
+  <button class="button button-ghost" type="submit">筛选</button>
+</form>
+{% if evidence %}
+<div class="evidence-library">
+  {% for item in evidence %}
+  <article class="library-row">
+    <span class="tier-marker tier-{{ item.tier }}">T{{ item.tier }}</span>
+    <div><h2>{{ item.title }}</h2><p>{{ item.publisher }} · {{ item.run.project.title }} · {{ item.retrieved_at|date:'Y.m.d' }}</p><blockquote>{{ item.excerpt|truncatechars:180 }}</blockquote></div>
+    <div class="library-actions">{% if item.url %}<a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">原来源 ↗</a>{% endif %}<a href="{% url 'workbench:project_detail' item.run.project.pk %}">关联报告 →</a></div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}<div class="large-empty"><span class="mono">EMPTY ARCHIVE</span><h2>没有符合条件的证据。</h2><p>完成一次带链接的校准后，来源会进入这里。</p></div>{% endif %}
+{% endblock %}

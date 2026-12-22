@@ -1,0 +1,22 @@
+[Unit]
+Description=O-Caml single-concurrency research worker
+After=network.target
+
+[Service]
+Type=simple
+User=ocaml
+Group=ocaml
+WorkingDirectory=/srv/ocaml
+EnvironmentFile=/etc/ocaml/ocaml.env
+ExecStart=/srv/ocaml/.venv/bin/python manage.py run_research_worker --poll 2
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=100
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/ocaml
+
+[Install]
+WantedBy=multi-user.target

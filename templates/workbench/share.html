@@ -1,0 +1,50 @@
+{% extends 'workbench/base_public.html' %}
+{% block title %}{{ snapshot.project.title }} · 只读判决{% endblock %}
+{% block content %}
+<article class="shared-report">
+  <header class="report-masthead">
+    <div class="report-masthead-main">
+      <div class="eyebrow">READ-ONLY EVIDENCE DOCKET · 只读卷宗</div>
+      <h1>{{ snapshot.project.title }}</h1>
+      <div class="report-meta"><span>{{ snapshot.project.category }}</span><i></i><span>{{ snapshot.mode }}</span><i></i><span>快照 {{ snapshot.generated_at|slice:':10' }}</span></div>
+    </div>
+  </header>
+  <section class="verdict-sheet tone-{% if snapshot.verdict.key == 'conditional_go' %}positive{% elif snapshot.verdict.key == 'validate_first' %}caution{% elif snapshot.verdict.key == 'not_recommended' %}negative{% else %}unknown{% endif %}">
+    <div class="verdict-label"><span>最终判决</span><span class="mono">SNAPSHOT</span></div>
+    <div class="verdict-main"><div class="verdict-stamp">{{ snapshot.verdict.headline|truncatechars:6 }}</div><div class="verdict-copy"><h2>{{ snapshot.verdict.headline }}</h2><p>{{ snapshot.verdict.summary }}</p></div></div>
+    <div class="verdict-foot"><div><span>证据覆盖</span><strong>{{ snapshot.verdict.coverage_note }}</strong></div><div><span>置信说明</span><strong>{{ snapshot.verdict.confidence_note }}</strong></div></div>
+  </section>
+
+  <section class="public-section">
+    <div class="section-heading"><span class="mono">01</span><div><h2>已经成立的部分</h2><p>有证据支持的优势不应被反方叙事抹去。</p></div></div>
+    <ul class="check-list">{% for item in snapshot.verdict.strengths %}<li>{{ item }}</li>{% empty %}<li>当前快照没有记录已成立的优势。</li>{% endfor %}</ul>
+    {% if snapshot.verdict.conditions %}<h3 class="public-subhead">结论适用条件</h3><ol class="numbered-conditions">{% for item in snapshot.verdict.conditions %}<li>{{ item }}</li>{% endfor %}</ol>{% endif %}
+  </section>
+
+  <section class="public-section">
+    <div class="section-heading"><span class="mono">02</span><div><h2>判断矩阵</h2><p>支持、反证与未知分别保留。</p></div></div>
+    {% for claim in snapshot.claims %}<article class="claim-card"><div class="claim-number mono">{{ forloop.counter|stringformat:'02d' }}</div><div class="claim-main"><div class="claim-topline"><span class="claim-status">{{ claim.status }}</span><span class="confidence">置信 {{ claim.confidence }}</span></div><h3>{{ claim.text }}</h3><p>{{ claim.rationale }}</p></div></article>{% empty %}<p class="muted-copy">快照中没有判断矩阵。</p>{% endfor %}
+  </section>
+
+  <section class="public-section">
+    <div class="section-heading"><span class="mono">03</span><div><h2>证据来源</h2><p>每个结论都能回到这些来源复核。</p></div></div>
+    <div class="evidence-dossier">{% for item in snapshot.evidence %}<article class="evidence-record tier-{{ item.tier }}"><div class="evidence-index"><span class="mono">E{{ forloop.counter }}</span><strong>T{{ item.tier }}</strong></div><div class="evidence-content"><h3>{{ item.title }}</h3><div class="evidence-origin"><span>{{ item.publisher }}</span><span class="mono">{{ item.locator }}</span></div>{% if item.url %}<a class="source-link" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">查看原始来源 ↗</a>{% endif %}<details class="excerpt-details"><summary>查看证据摘录</summary><blockquote>{{ item.excerpt }}</blockquote></details></div></article>{% empty %}<div class="empty-state"><strong>没有取得外部证据。</strong><p>因此本快照只能停留在“证据不足”。</p></div>{% endfor %}</div>
+  </section>
+
+  {% if snapshot.verdict.counterarguments or snapshot.verdict.failure_modes %}
+  <section class="public-section">
+    <div class="section-heading"><span class="mono">04</span><div><h2>反方与失败预演</h2><p>结论不是口号，它应该知道什么会让自己失效。</p></div></div>
+    {% for item in snapshot.verdict.counterarguments %}<div class="argument-item"><strong>{{ item.argument }}</strong><p>{{ item.response }}</p></div>{% endfor %}
+    {% if snapshot.verdict.failure_modes %}<div class="premortem-strip"><h3>最可能的失败原因</h3><ol>{% for item in snapshot.verdict.failure_modes %}<li>{{ item }}</li>{% endfor %}</ol></div>{% endif %}
+  </section>
+  {% endif %}
+
+  <section class="public-section">
+    <div class="section-heading"><span class="mono">05</span><div><h2>最小实现路径</h2><p>不是宏伟路线图，而是最低成本换真实反馈。</p></div></div>
+    <div class="path-overview"><div class="path-deliverable"><span>交付物</span><strong>{{ snapshot.minimum_path.deliverable }}</strong></div><div><span>成本区间</span><strong>¥{{ snapshot.minimum_path.cost_low }}–{{ snapshot.minimum_path.cost_high }}</strong></div><div><span>时间区间</span><strong>{{ snapshot.minimum_path.duration_days_low }}–{{ snapshot.minimum_path.duration_days_high }} 天</strong></div></div>
+    <ol class="path-steps">{% for step in snapshot.minimum_path.steps %}<li><span class="mono">0{{ forloop.counter }}</span><div><h3>{{ step.title }}</h3><p>{{ step.action }}</p><small>产出：{{ step.output }}</small></div></li>{% endfor %}</ol>
+    <div class="path-guardrails"><div><h3>停止条件</h3><ul class="stop-list">{% for item in snapshot.minimum_path.stop_conditions %}<li>{{ item }}</li>{% endfor %}</ul></div><div><h3>尚未回答的问题</h3><ol class="question-list">{% for item in snapshot.minimum_path.questions %}<li>{{ item }}</li>{% endfor %}</ol></div></div>
+  </section>
+  <footer class="public-disclaimer"><strong>只读说明</strong><p>这份报告是生成时的冻结快照。价格、库存、仓库活跃度与平台规则可能已经变化；私人条件、后台任务和模型内部信息不会出现在分享页。</p></footer>
+</article>
+{% endblock %}

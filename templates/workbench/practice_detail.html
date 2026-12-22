@@ -1,0 +1,32 @@
+{% extends 'workbench/base.html' %}
+{% block title %}实践复盘 · {{ practice.project.title }}{% endblock %}
+{% block content %}
+<header class="page-heading compact-heading">
+  <div><div class="eyebrow">DEBRIEF · 实践复盘</div><h1>{{ practice.project.title }}</h1></div>
+  <p class="heading-note">提交于 {{ practice.created_at|date:'Y.m.d H:i' }}。这里只按已经发生的结果复盘，不替过去的决定辩护。</p>
+</header>
+<div class="debrief-layout">
+  <section class="fact-sheet">
+    <div class="panel-rule"><span>实际发生</span><span class="mono">FACTS</span></div>
+    <dl class="fact-grid">
+      <div><dt>实际花费</dt><dd>{% if practice.actual_cost is not None %}¥{{ practice.actual_cost|floatformat:2 }}{% else %}未填写{% endif %}</dd></div>
+      <div><dt>实际耗时</dt><dd>{% if practice.actual_days is not None %}{{ practice.actual_days }} 天{% else %}未填写{% endif %}</dd></div>
+      <div><dt>是否触发停止条件</dt><dd>{% if practice.followed_stop_condition is True %}是{% elif practice.followed_stop_condition is False %}否{% else %}未说明{% endif %}</dd></div>
+    </dl>
+    <div class="fact-copy"><h3>做出的成果</h3><p>{{ practice.outcome_summary|linebreaksbr }}</p>{% if practice.deliverable_url %}<a href="{{ practice.deliverable_url }}" target="_blank" rel="noopener noreferrer">查看成果 <span>↗</span></a>{% endif %}</div>
+    <div class="fact-copy"><h3>收到的反馈</h3><p>{{ practice.feedback|default:'没有填写外部反馈。'|linebreaksbr }}</p></div>
+  </section>
+  {% if debrief %}
+  <section class="debrief-sheet decision-{{ debrief.decision }}">
+    <div class="panel-rule"><span>系统复盘</span><span class="mono">DEBRIEF / {{ debrief.decision|upper }}</span></div>
+    <div class="debrief-decision"><span>下一步判断</span><strong>{{ debrief.get_decision_display }}</strong><p>{{ debrief.summary }}</p></div>
+    <div class="debrief-parts">
+      <div><span class="mono">EXPECTED</span><h3>原先的预期</h3><p>{{ debrief.what_expected|linebreaksbr }}</p></div>
+      <div><span class="mono">HAPPENED</span><h3>实际发生</h3><p>{{ debrief.what_happened|linebreaksbr }}</p></div>
+      <div><span class="mono">WHY</span><h3>差异原因</h3><p>{{ debrief.why|linebreaksbr }}</p></div>
+    </div>
+  </section>
+  {% else %}<div class="empty-state"><strong>尚未生成复盘。</strong></div>{% endif %}
+</div>
+<div class="back-row"><a href="{% url 'workbench:project_detail' practice.project.pk %}" class="inline-link">返回原判决 <span>→</span></a><a href="{% url 'workbench:practice_index' %}" class="inline-link">查看全部实践</a></div>
+{% endblock %}

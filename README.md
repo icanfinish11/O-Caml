@@ -12,14 +12,31 @@ O-Caml（工作名：现实校准台）是一个面向独立创作者的 PC Web 
 
 ## 当前阶段
 
-项目目前处于需求和架构基线阶段，尚未开始业务代码实现。
+MVP 已实现并可本地运行：邀请注册、个人条件、文字/链接校准任务、单 Worker 研究队列、GitHub/Bilibili/网页来源读取、DeepSeek 证据报告、实践复盘、只读分享与运营台。
 
 - [产品需求文档](docs/PRD.md)
 - [技术方案](docs/ARCHITECTURE.md)
+- [开发与部署手册](docs/OPERATIONS.md)
+
+快速运行：
+
+```powershell
+uv sync
+Copy-Item .env.example .env
+uv run python manage.py migrate
+uv run python manage.py createsuperuser
+uv run python manage.py runserver
+```
+
+另一个终端启动研究 Worker：
+
+```powershell
+uv run python manage.py run_research_worker --poll 2
+```
 
 ## 技术基线
 
-- Django 单体应用、服务端模板、HTMX 与少量原生 JavaScript；
+- Django 单体应用、服务端模板与少量原生 JavaScript；
 - SQLite WAL、数据库任务表和单 Worker；
 - systemd、Caddy、Gunicorn；
 - GitHub、视频页面、普通网页及大模型 API 的适配器层；

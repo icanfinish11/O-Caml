@@ -1,0 +1,19 @@
+[project]
+name = "o-caml"
+version = "0.1.0"
+description = "Evidence-first reality calibration workbench for independent creators"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "Django>=5.2,<6.0",
+    "requests>=2.32,<3",
+    "beautifulsoup4>=4.13,<5",
+    "python-dotenv>=1.1,<2",
+    "gunicorn>=23,<24",
+]
+
+[tool.django]
+settings = "config.settings"
+
+[tool.uv]
+default-groups = []

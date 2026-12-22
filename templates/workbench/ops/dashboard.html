@@ -1,0 +1,37 @@
+{% extends 'workbench/base.html' %}
+{% block title %}运营台 · {{ site_name }}{% endblock %}
+{% block content %}
+<header class="page-heading compact-heading"><div><div class="eyebrow">OPERATIONS · 运营台</div><h1>任务、成本与证据流。</h1></div><p class="heading-note">这里只做系统运行需要的事：发邀请、看队列、查失败、核成本与证据。没有增长看板，也没有内容 CMS。</p></header>
+
+<section class="ops-metrics">
+  <div><span>等待</span><strong>{{ counts.queued }}</strong><small>QUEUED</small></div>
+  <div><span>进行中</span><strong>{{ counts.active }}</strong><small>ACTIVE</small></div>
+  <div><span>已完成</span><strong>{{ counts.completed }}</strong><small>COMPLETED</small></div>
+  <div><span>失败</span><strong>{{ counts.failed }}</strong><small>FAILED</small></div>
+  <div><span>用户</span><strong>{{ counts.users }}</strong><small>USERS</small></div>
+  <div><span>证据</span><strong>{{ counts.evidence }}</strong><small>EVIDENCE</small></div>
+</section>
+
+<div class="ops-grid">
+  <section class="ops-panel">
+    <div class="panel-rule"><span>近期研究任务</span><a href="{% url 'admin:workbench_researchrun_changelist' %}">Django 管理 ↗</a></div>
+    <div class="ops-table-wrap"><table class="ops-table"><thead><tr><th>#</th><th>项目</th><th>用户</th><th>模式</th><th>状态</th><th>Tokens</th><th>时间</th></tr></thead><tbody>
+      {% for run in recent_runs %}<tr><td><a href="{% url 'admin:workbench_researchrun_change' run.pk %}">{{ run.pk }}</a></td><td>{{ run.project.title|truncatechars:30 }}</td><td>{{ run.initiated_by.username }}</td><td>{{ run.get_mode_display }}</td><td><span class="status-chip tone-{% if run.status == 'completed' and run.verdict %}{{ run.verdict.tone }}{% elif run.status == 'failed' %}negative{% elif run.status == 'completed' %}positive{% else %}live{% endif %}">{{ run.get_status_display }}</span></td><td class="mono">{{ run.prompt_tokens|add:run.completion_tokens }}</td><td class="mono">{{ run.created_at|date:'m.d H:i' }}</td></tr>{% empty %}<tr><td colspan="7">暂无任务。</td></tr>{% endfor %}
+    </tbody></table></div>
+  </section>
+
+  <aside class="ops-side">
+    <section class="ops-panel">
+      <div class="panel-rule"><span>邀请码</span><span class="mono">INVITE</span></div>
+      <form method="post" class="invite-form">{% csrf_token %}<div class="field-group"><label>{{ invite_form.note.label }}</label>{{ invite_form.note }}</div><div class="form-grid-3"><div class="field-group"><label>{{ invite_form.max_uses.label }}</label>{{ invite_form.max_uses }}</div><div class="field-group"><label>{{ invite_form.valid_days.label }}</label>{{ invite_form.valid_days }}</div><button class="button button-primary" type="submit">生成</button></div></form>
+      <div class="invite-list">{% for invite in invites %}<div><span class="mono">{{ invite.code }}</span><small>{{ invite.used_count }}/{{ invite.max_uses }} · {% if invite.is_valid %}有效{% else %}失效{% endif %}</small></div>{% empty %}<p class="muted-copy">还没有邀请码。</p>{% endfor %}</div>
+    </section>
+    <section class="ops-panel">
+      <div class="panel-rule"><span>模型用量</span><span class="mono">API</span></div>
+      <dl class="usage-summary"><div><dt>输入 tokens</dt><dd>{{ usage.prompt|default:0 }}</dd></div><div><dt>输出 tokens</dt><dd>{{ usage.completion|default:0 }}</dd></div><div><dt>成本</dt><dd>{% if costs_configured %}¥{{ usage.total|default:0|floatformat:4 }}{% else %}未配置单价{% endif %}</dd></div></dl>
+      {% for row in recent_usage %}<div class="usage-row"><span>{{ row.operation }}</span><small>{{ row.model }} · {{ row.prompt_tokens }}/{{ row.completion_tokens }}{% if not row.success %} · 失败{% endif %}</small></div>{% empty %}<p class="muted-copy">暂无模型调用。</p>{% endfor %}
+    </section>
+  </aside>
+</div>
+<div class="admin-links"><a href="{% url 'admin:index' %}">打开完整 Django 管理</a><a href="{% url 'admin:workbench_evidence_changelist' %}">证据管理</a><a href="{% url 'admin:workbench_apiusage_changelist' %}">调用明细</a><a href="{% url 'admin:workbench_auditlog_changelist' %}">审计日志</a></div>
+{% endblock %}

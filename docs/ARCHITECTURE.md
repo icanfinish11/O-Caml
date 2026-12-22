@@ -6,7 +6,7 @@
 ## 1. 技术选型
 
 - 运行时：Python 3.13（或 Debian 13 当前稳定版本）与 `uv` 管理虚拟环境。
-- Web：Django 5.x 单体应用、Django Templates、HTMX 与少量原生 JavaScript。
+- Web：Django 5.x 单体应用、Django Templates 与少量原生 JavaScript。
 - 数据库：SQLite，启用 WAL、合理 busy timeout 和定期完整性检查。
 - 后台任务：数据库任务表 + 一个独立串行 Worker 进程，systemd 管理。
 - 反向代理：Caddy；Django 由 Gunicorn 以 1 个 worker、有限线程运行。

@@ -1,0 +1,191 @@
+{% extends 'workbench/base.html' %}
+{% block title %}{{ project.title }} · 判决报告{% endblock %}
+{% block head %}<meta name="robots" content="noindex,nofollow">{% endblock %}
+{% block content %}
+<article class="report-page">
+  <header class="report-masthead">
+    <div class="report-masthead-main">
+      <div class="eyebrow">EVIDENCE DOCKET · 证据卷宗</div>
+      <div class="report-id mono">DOC / {{ run.created_at|date:'Ymd' }}-{{ run.pk|stringformat:'04d' }}</div>
+      <h1>{{ project.title }}</h1>
+      <div class="report-meta">
+        <span>{{ project.get_category_display }}</span><i></i><span>{{ run.get_mode_display }}</span><i></i><span>{{ run.get_depth_display }}</span><i></i><span>{{ run.finished_at|date:'Y.m.d H:i' }}</span>
+      </div>
+      <p class="report-input-quote">{{ project.input_text|truncatechars:240 }}</p>
+    </div>
+    <div class="report-actions">
+      <form method="post" action="{% url 'workbench:project_rerun' project.pk %}" class="inline-action">{% csrf_token %}<button class="button button-ghost" type="submit">重新核验数据</button></form>
+      <a class="button button-ghost" href="{% url 'workbench:home' %}">新建校准</a>
+    </div>
+  </header>
+
+  {% if verdict %}
+  <section class="verdict-sheet tone-{{ verdict.tone }}" aria-labelledby="verdict-headline">
+    <div class="verdict-label"><span>最终判决</span><span class="mono">VERDICT / {{ verdict.key|upper }}</span></div>
+    <div class="verdict-main">
+      <div class="verdict-stamp" aria-hidden="true">{{ verdict.get_key_display }}</div>
+      <div class="verdict-copy">
+        <h2 id="verdict-headline">{{ verdict.headline }}</h2>
+        <p>{{ verdict.summary }}</p>
+      </div>
+    </div>
+    <div class="verdict-foot">
+      <div><span>证据覆盖</span><strong>{{ verdict.coverage_note }}</strong></div>
+      <div><span>置信说明</span><strong>{{ verdict.confidence_note }}</strong></div>
+      {% if verdict.is_fragile %}<div class="fragile-note"><span>结论脆弱性</span><strong>补充一项关键证据后，当前判决可能反转。</strong></div>{% endif %}
+    </div>
+  </section>
+  {% endif %}
+
+  <div class="report-layout">
+    <aside class="report-toc">
+      <div class="toc-sticky">
+        <span class="mono">CONTENTS</span>
+        <a href="#verdict">01 判决与条件</a>
+        <a href="#matrix">02 判断矩阵</a>
+        <a href="#evidence">03 证据与反证</a>
+        <a href="#conflict">04 冲突与失败预演</a>
+        <a href="#minimum-path">05 最小路径</a>
+        <a href="#practice">06 实践与复盘</a>
+        <a href="#share">07 只读分享</a>
+        <div class="toc-foot"><span>模型</span><strong>{{ run.model_used|default:'规则引擎' }}</strong><small>{{ run.prompt_tokens }} / {{ run.completion_tokens }} tokens</small></div>
+      </div>
+    </aside>
+
+    <div class="report-body">
+      <section id="verdict" class="report-section">
+        <div class="section-heading"><span class="mono">01</span><div><h2>判决与适用条件</h2><p>先把已经成立的部分说清楚，再决定下一步。</p></div></div>
+        {% if verdict.strengths %}
+        <div class="strength-block">
+          <h3>已经成立的部分</h3>
+          <ul class="check-list">{% for item in verdict.strengths %}<li>{{ item }}</li>{% endfor %}</ul>
+        </div>
+        {% endif %}
+        {% if verdict.conditions %}
+        <div class="condition-block">
+          <h3>结论在哪些条件下成立</h3>
+          <ol class="numbered-conditions">{% for item in verdict.conditions %}<li>{{ item }}</li>{% endfor %}</ol>
+        </div>
+        {% endif %}
+      </section>
+
+      <section id="matrix" class="report-section">
+        <div class="section-heading"><span class="mono">02</span><div><h2>判断矩阵</h2><p>每条判断都对应证据状态，而不是一句泛泛的“有风险”。</p></div></div>
+        {% if claims %}
+        <div class="claim-list">
+          {% for claim in claims %}
+          <article class="claim-card status-{{ claim.status }}">
+            <div class="claim-number mono">{{ forloop.counter|stringformat:'02d' }}</div>
+            <div class="claim-main">
+              <div class="claim-topline"><span class="claim-status">{{ claim.get_status_display }}</span><span class="confidence">置信 {{ claim.get_confidence_display }}</span></div>
+              <h3>{{ claim.text }}</h3>
+              {% if claim.rationale %}<p>{{ claim.rationale }}</p>{% endif %}
+              {% if claim.supporting_evidence.all or claim.opposing_evidence.all %}
+              <div class="claim-evidence-links">
+                {% for item in claim.supporting_evidence.all %}<span class="mini-source support"><b>{{ item.tier }}</b>{{ item.title|truncatechars:28 }}</span>{% endfor %}
+                {% for item in claim.opposing_evidence.all %}<span class="mini-source oppose"><b>{{ item.tier }}</b>{{ item.title|truncatechars:28 }}</span>{% endfor %}
+              </div>
+              {% endif %}
+            </div>
+          </article>
+          {% endfor %}
+        </div>
+        {% else %}<div class="empty-state"><strong>没有可展示的判断。</strong><p>证据过少时，系统宁可留空，也不编造分析。</p></div>{% endif %}
+      </section>
+
+      <section id="evidence" class="report-section">
+        <div class="section-heading"><span class="mono">03</span><div><h2>证据与反证</h2><p>原始摘录和定位信息保留在案，结论可以回到来源复核。</p></div></div>
+        {% if evidence %}
+        <div class="evidence-dossier">
+          {% for item in evidence %}
+          <article class="evidence-record tier-{{ item.tier }}">
+            <div class="evidence-index"><span class="mono">E{{ forloop.counter }}</span><strong>T{{ item.tier }}</strong><small>{{ item.get_stance_display }}</small></div>
+            <div class="evidence-content">
+              <div class="evidence-title-row"><h3>{{ item.title }}</h3><span class="source-type">{{ item.source_type }}</span></div>
+              <div class="evidence-origin"><span>{{ item.publisher }}</span><span class="mono">{{ item.locator }}</span><span>{{ item.retrieved_at|date:'Y.m.d H:i' }}</span></div>
+              {% if item.url %}<a class="source-link" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">查看原始来源 <span aria-hidden="true">↗</span></a>{% endif %}
+              <details class="excerpt-details"><summary>查看证据摘录</summary><blockquote>{{ item.excerpt }}</blockquote></details>
+            </div>
+          </article>
+          {% endfor %}
+        </div>
+        {% else %}<div class="empty-state"><strong>没有取得外部材料。</strong><p>这份报告的判决只能停留在“证据不足”。</p></div>{% endif %}
+      </section>
+
+      <section id="conflict" class="report-section">
+        <div class="section-heading"><span class="mono">04</span><div><h2>冲突与失败预演</h2><p>如果这件事失败，最早会从哪里露出信号？</p></div></div>
+        <div class="two-column-notes">
+          <div class="note-panel"><h3>最强反方</h3>
+            {% if verdict.counterarguments %}
+              {% for item in verdict.counterarguments %}<div class="argument-item"><strong>{{ item.argument }}</strong><p>{{ item.response }}</p></div>{% endfor %}
+            {% else %}<p class="muted-copy">当前没有足够的实证材料形成高质量反方。不是没有反方，而是还没找到。</p>{% endif %}
+          </div>
+          <div class="note-panel"><h3>证据冲突</h3>
+            {% if conflicts %}{% for item in conflicts %}<div class="argument-item"><strong>{{ item.summary }}</strong><p>{{ item.resolution }}</p></div>{% endfor %}
+            {% else %}<p class="muted-copy">尚未识别出来源之间的直接冲突。</p>{% endif %}
+          </div>
+        </div>
+        {% if verdict.failure_modes %}<div class="premortem-strip"><h3>事前验尸：最可能的失败原因</h3><ol>{% for item in verdict.failure_modes %}<li>{{ item }}</li>{% endfor %}</ol></div>{% endif %}
+      </section>
+
+      <section id="minimum-path" class="report-section">
+        <div class="section-heading"><span class="mono">05</span><div><h2>最小实现路径</h2><p>目标不是一次成功，而是用最低代价换到真实反馈。</p></div></div>
+        {% if path %}
+        <div class="path-overview">
+          <div class="path-deliverable"><span>交付物</span><strong>{{ path.deliverable }}</strong></div>
+          <div><span>成本区间</span><strong>¥{{ path.cost_low|floatformat:0 }}–{{ path.cost_high|floatformat:0 }}</strong></div>
+          <div><span>时间区间</span><strong>{{ path.duration_days_low }}–{{ path.duration_days_high }} 天</strong></div>
+        </div>
+        <ol class="path-steps">
+          {% for step in path.steps %}<li><span class="mono">0{{ forloop.counter }}</span><div><h3>{{ step.title }}</h3><p>{{ step.action }}</p><small>产出：{{ step.output }}</small></div></li>{% endfor %}
+        </ol>
+        <div class="path-guardrails">
+          <div><h3>停止条件</h3><ul class="stop-list">{% for item in path.stop_conditions %}<li>{{ item }}</li>{% endfor %}</ul></div>
+          <div><h3>还没回答的问题</h3><ol class="question-list">{% for item in path.questions %}<li>{{ item }}</li>{% endfor %}</ol></div>
+        </div>
+        {% if path.if_then %}<div class="if-then-grid">{% for item in path.if_then %}<div class="if-then"><span>IF</span><p>{{ item.if }}</p><span>THEN</span><p>{{ item.then }}</p></div>{% endfor %}</div>{% endif %}
+        {% else %}<div class="empty-state"><strong>尚无可执行的最小路径。</strong></div>{% endif %}
+      </section>
+
+      <section id="practice" class="report-section">
+        <div class="section-heading"><span class="mono">06</span><div><h2>实践与复盘</h2><p>做完再回来。真实花费与结果，比继续争论更有用。</p></div></div>
+        {% if practices %}
+        <div class="practice-timeline">
+          {% for practice in practices %}
+          <a href="{% url 'workbench:practice_detail' practice.pk %}" class="practice-entry">
+            <span class="mono">{{ practice.created_at|date:'Y.m.d' }}</span><div><strong>{{ practice.outcome_summary|truncatechars:90 }}</strong><small>{% if practice.debrief %}复盘：{{ practice.debrief.get_decision_display }}{% else %}等待生成复盘{% endif %}</small></div><span>→</span>
+          </a>
+          {% endfor %}
+        </div>
+        {% endif %}
+        <details class="practice-form-drawer" {% if not practices %}open{% endif %}>
+          <summary><span>提交一次真实实践结果</span><small>只填已经发生的事实</small></summary>
+          <form method="post" action="{% url 'workbench:practice_create' run.pk %}" class="practice-form">
+            {% csrf_token %}
+            <div class="form-grid-2"><div class="field-group"><label>{{ practice_form.actual_cost.label }}</label>{{ practice_form.actual_cost }}</div><div class="field-group"><label>{{ practice_form.actual_days.label }}</label>{{ practice_form.actual_days }}</div></div>
+            <div class="field-group"><label>{{ practice_form.deliverable_url.label }}</label>{{ practice_form.deliverable_url }}</div>
+            <div class="field-group"><label>{{ practice_form.outcome_summary.label }}</label>{{ practice_form.outcome_summary }}</div>
+            <div class="field-group"><label>{{ practice_form.feedback.label }}</label>{{ practice_form.feedback }}</div>
+            <div class="field-group field-narrow"><label>{{ practice_form.followed_stop_condition.label }}</label>{{ practice_form.followed_stop_condition }}</div>
+            <button type="submit" class="button button-primary">提交并生成复盘 <span aria-hidden="true">→</span></button>
+          </form>
+        </details>
+      </section>
+
+      <section id="share" class="report-section">
+        <div class="section-heading"><span class="mono">07</span><div><h2>只读分享</h2><p>报告默认私密。分享的是冻结快照，不包含个人条件与后台信息。</p></div></div>
+        <form method="post" action="{% url 'workbench:project_share_create' project.pk %}" class="share-create">
+          {% csrf_token %}<label for="{{ share_form.expiry_days.id_for_label }}">{{ share_form.expiry_days.label }}</label>{{ share_form.expiry_days }}<button type="submit" class="button button-ghost">生成只读链接</button>
+        </form>
+        {% for share in share_links %}
+        <div class="share-row">
+          <div><span class="mono">/s/{{ share.token|truncatechars:18 }}</span><small>{% if share.expires_at %}截止 {{ share.expires_at|date:'Y.m.d H:i' }}{% else %}长期有效{% endif %}</small></div>
+          <button class="button button-small" type="button" data-copy-text="{{ request.scheme }}://{{ request.get_host }}{% url 'workbench:share_view' share.token %}">复制链接</button>
+          <form method="post" action="{% url 'workbench:share_revoke' share.pk %}">{% csrf_token %}<button class="text-button danger" type="submit">撤销</button></form>
+        </div>
+        {% empty %}<p class="muted-copy">还没有分享链接。</p>{% endfor %}
+      </section>
+    </div>
+  </div>
+</article>
+{% endblock %}

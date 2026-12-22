@@ -1,0 +1,22 @@
+[Unit]
+Description=O-Caml Django web service
+After=network.target
+
+[Service]
+Type=simple
+User=ocaml
+Group=ocaml
+WorkingDirectory=/srv/ocaml
+EnvironmentFile=/etc/ocaml/ocaml.env
+ExecStart=/srv/ocaml/.venv/bin/gunicorn config.wsgi:application -c /srv/ocaml/gunicorn.conf.py
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/ocaml
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+bind = "127.0.0.1:8000"
+workers = 1
+threads = 3
+timeout = 95
+graceful_timeout = 20
+keepalive = 5
+max_requests = 500
+max_requests_jitter = 50
+accesslog = "-"
+errorlog = "-"
+capture_output = True

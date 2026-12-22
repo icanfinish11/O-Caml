@@ -1,0 +1,19 @@
+{% extends 'workbench/base.html' %}
+{% block title %}实践复盘 · {{ site_name }}{% endblock %}
+{% block content %}
+<header class="page-heading compact-heading"><div><div class="eyebrow">PRACTICE LEDGER · 实践账本</div><h1>做完，才有资格推翻报告。</h1></div><p class="heading-note">记录真实成本、产物和反馈。复盘不是自我批评，而是下一次判断的新证据。</p></header>
+{% if practices %}
+<div class="practice-ledger">
+  {% for practice in practices %}
+  <a href="{% url 'workbench:practice_detail' practice.pk %}" class="practice-ledger-row">
+    <span class="mono">{{ practice.created_at|date:'Y.m.d' }}</span>
+    <div><strong>{{ practice.project.title }}</strong><p>{{ practice.outcome_summary|truncatechars:120 }}</p></div>
+    <div class="ledger-numbers"><span>花费 ¥{{ practice.actual_cost|default_if_none:'—' }}</span><span>{{ practice.actual_days|default_if_none:'—' }} 天</span></div>
+    <span class="status-chip {% if practice.debrief %}tone-{{ practice.debrief.decision }}{% else %}tone-live{% endif %}">{% if practice.debrief %}{{ practice.debrief.get_decision_display }}{% else %}待复盘{% endif %}</span>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="large-empty"><span class="mono">NO PRACTICE YET</span><h2>还没有实践记录。</h2><p>打开一份已完成的判决，在“最小实现路径”下面提交第一次真实结果。</p><a class="button button-primary" href="{% url 'workbench:home' %}">回到校准台</a></div>
+{% endif %}
+{% endblock %}
