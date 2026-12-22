@@ -1,5 +1,66 @@
 # O-Caml 开发与部署手册
 
+## 最快部署方式（当前无域名阶段）
+
+服务器只需开放 SSH。Web 与 Worker 都绑定服务器本机，通过 SSH 隧道访问，不把登录页、管理端或 API 直接暴露到公网。
+
+在本机 Windows 上传部署包（把用户名和服务器 IP 换成实际值）：
+
+```powershell
+scp dist\O-Caml-deploy.zip 你的SSH用户名@服务器IP:/tmp/O-Caml-deploy.zip
+ssh 你的SSH用户名@服务器IP
+```
+
+登录 Debian 后执行：
+
+```bash
+sudo apt-get update
+sudo apt-get install -y unzip rsync
+rm -rf /tmp/O-Caml-deploy
+mkdir -p /tmp/O-Caml-deploy
+unzip /tmp/O-Caml-deploy.zip -d /tmp/O-Caml-deploy
+cd /tmp/O-Caml-deploy
+sudo bash deploy/install_debian.sh
+```
+
+然后配置密钥并创建正式管理员：
+
+```bash
+sudo nano /etc/ocaml/ocaml.env
+sudo systemctl restart ocaml-web ocaml-worker
+sudo runuser -u ocaml -- bash -lc 'cd /srv/ocaml && .venv/bin/python manage.py createsuperuser'
+```
+
+在需要填写的变量中，至少配置：
+
+```text
+DEEPSEEK_API_KEY=...
+GITHUB_TOKEN=...
+```
+
+每次使用时，在你自己的 Windows 电脑打开 PowerShell 建立隧道：
+
+```powershell
+ssh -N -L 8765:127.0.0.1:8000 你的SSH用户名@服务器IP
+```
+
+隧道保持运行后，在本机浏览器打开：
+
+```text
+http://127.0.0.1:8765/
+```
+
+这种方式不需要开放 80、443 或 8000 端口，也不需要域名与备案。登录信息在 SSH 加密隧道中传输。
+
+后续更新版本时，把新部署包上传并解压到另一个目录，执行：
+
+```bash
+cd /tmp/O-Caml-deploy
+sudo bash deploy/update_debian.sh
+```
+
+更新脚本不会删除 `/srv/ocaml/db.sqlite3`、`backups/`、`private/` 或 `/etc/ocaml/ocaml.env`。
+
 ## 本地开发
 
 环境要求：Python 3.13+、`uv`。
