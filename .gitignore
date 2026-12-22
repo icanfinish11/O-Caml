@@ -23,6 +23,7 @@ media/
 staticfiles/
 logs/
 backups/
+dist/
 
 # Editors and operating systems
 .idea/
