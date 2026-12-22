@@ -1,0 +1,29 @@
+# Private data and local research material
+private/
+
+# Secrets and local configuration
+.env
+.env.*
+*.pem
+*.key
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Django runtime data
+db.sqlite3
+db.sqlite3-*
+media/
+staticfiles/
+logs/
+backups/
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
