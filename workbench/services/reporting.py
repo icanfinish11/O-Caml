@@ -19,7 +19,8 @@ SYSTEM_PROMPT = """你是 O-Caml 的证据分析员。你必须遵守以下规�
 6. 每个关键判断必须引用提供的证据 ID；没有证据就标记 unknown。
    T4 或标记为 UNVERIFIED_SEARCH_LEAD 的搜索摘要只能用于提出待核实问题，绝不能支撑或反驳结论。
 7. 最低路径必须便宜、能产生真实产物，并包含停止条件与 if-then 计划。
-8. 输出一个合法 JSON 对象，不输出 Markdown、注释或多余文字。"""
+8. 报告的核心是回答“这个对象实际是怎么做出来的、需要什么能力和技术栈、应该怎样学”。外部搜索案例、价格、争议和替代方案只用于佐证、反方、劝解和可行路径参考，不能取代核心拆解。
+9. 输出一个合法 JSON 对象，不输出 Markdown、注释或多余文字。"""
 
 
 @dataclass
@@ -221,6 +222,15 @@ def synthesize_report(run: ResearchRun) -> dict:
             "if_then": [{"if": "条件", "then": "行动"}],
         },
         "failure_modes": ["失败预演中最早出现的信号"],
+        "deep_analysis": {
+            "capability_stack": [
+                {"layer": "能力层", "capability": "必须掌握的能力", "stack": "对应技术栈", "acceptance": "验收标准"}
+            ],
+            "learning_order": [{"title": "阶段", "detail": "先做什么及验收"}],
+            "wrong_paths": [{"title": "容易走歪的路", "reason": "为什么不该先投入"}],
+            "cost_and_risk": "预算、周期与残余风险",
+            "auxiliary_role": "补充案例和外部证据在本报告中的作用",
+        },
     }
     user_prompt = f"""项目：{run.project.title}
 用户原始输入：
@@ -308,6 +318,7 @@ def persist_report(run: ResearchRun, data: dict) -> Verdict:
             "strengths": _list_of_strings(data.get("strengths"), 8),
             "counterarguments": data.get("counterarguments") if isinstance(data.get("counterarguments"), list) else [],
             "failure_modes": _list_of_strings(data.get("failure_modes"), 8),
+            "deep_analysis": data.get("deep_analysis") if isinstance(data.get("deep_analysis"), dict) else {},
             "is_fragile": bool(verdict_data.get("is_fragile", False)) or not gate.passed,
         },
     )

@@ -9,13 +9,13 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from workbench.models import Evidence, Project, ProjectUpload, ResearchEvent, ResearchRun
+from workbench.models import Evidence, Project, ProjectUpload, ResearchEvent, ResearchRun, VerifiedDossier
 
 from . import sources as source_service
 from .ai import AIResponseError, AIServiceUnavailable
 from .query_planning import plan_ai_search_queries
 from .reporting import evaluate_evidence_gate, persist_report, synthesize_report
-from .search import SearchCandidate, discover_search_candidates
+from .search import SearchCandidate, canonical_url, discover_search_candidates
 from .sources import SourceDocument
 from .video import VideoContentUnavailable, extract_uploaded_transcript, extract_video_content_local
 
@@ -146,7 +146,34 @@ def process_run(run_id: int) -> ResearchRun:
                 {"method": extraction.method, "duration": extraction.duration},
             )
 
-        direct_capacity = max(0, max_sources - len(documents))
+        reference_report_data: dict | None = None
+        if not upload and direct_urls:
+            cached_urls = []
+            for url in direct_urls:
+                dossier = VerifiedDossier.objects.filter(canonical_url=canonical_url(url)).first()
+                if not dossier:
+                    continue
+                cached_urls.append(url)
+                for item in dossier.evidence or []:
+                    payload = dict(item)
+                    payload["metadata"] = {
+                        **(payload.get("metadata") or {}),
+                        "verified_dossier": True,
+                        "dossier_id": dossier.pk,
+                    }
+                    Evidence.objects.create(run=run, **payload)
+                if dossier.report_data:
+                    reference_report_data = dossier.report_data
+                emit_event(
+                    run,
+                    ResearchEvent.EventType.PLAN,
+                    f"载入已核验参考档案：{dossier.title}",
+                    f"已复用 {len(dossier.evidence or [])} 条可核验证据；不会再因平台临时风控用无关搜索替代视频内容。",
+                    {"dossier_id": dossier.pk, "has_reference_report": bool(dossier.report_data)},
+                )
+            direct_urls = [url for url in direct_urls if url not in cached_urls]
+
+        direct_capacity = 0 if reference_report_data else max(0, max_sources - len(documents))
         direct_urls_limited = direct_urls[:direct_capacity]
         if direct_urls_limited:
             run.current_stage = "读取你提供的来源"
@@ -190,7 +217,7 @@ def process_run(run_id: int) -> ResearchRun:
             _finish_cancelled(run)
             return run
 
-        remaining_capacity = max(0, max_sources - len(documents))
+        remaining_capacity = 0 if reference_report_data else max(0, max_sources - len(documents))
         if remaining_capacity > 0:
             run.current_stage = "扩展检索相关案例与反证"
             run.progress = max(run.progress, 43)
@@ -368,7 +395,12 @@ def process_run(run_id: int) -> ResearchRun:
         run.save(update_fields=["status", "progress", "current_stage"])
 
         with transaction.atomic():
-            report_data = synthesize_report(run)
+            if reference_report_data:
+                run.model_used = "verified_reference"
+                run.save(update_fields=["model_used"])
+                report_data = reference_report_data
+            else:
+                report_data = synthesize_report(run)
             verdict = persist_report(run, report_data)
             run.refresh_from_db()
             run.status = ResearchRun.Status.COMPLETED

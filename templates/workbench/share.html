@@ -15,6 +15,17 @@
     <div class="verdict-foot"><div><span>证据覆盖</span><strong>{{ snapshot.verdict.coverage_note }}</strong></div><div><span>置信说明</span><strong>{{ snapshot.verdict.confidence_note }}</strong></div></div>
   </section>
 
+  {% if snapshot.verdict.deep_analysis %}
+  <section class="public-section">
+    <div class="section-heading"><span class="mono">CORE</span><div><h2>能力与技术栈</h2><p>核心拆解；外部材料只作辅助证据。</p></div></div>
+    {% if snapshot.verdict.deep_analysis.auxiliary_role %}<div class="auxiliary-role"><strong>辅助证据的角色</strong><span>{{ snapshot.verdict.deep_analysis.auxiliary_role }}</span></div>{% endif %}
+    {% if snapshot.verdict.deep_analysis.capability_stack %}<div class="capability-table-wrap"><table class="capability-table"><thead><tr><th>能力层</th><th>必须掌握的能力</th><th>对应技术栈</th><th>验收标准</th></tr></thead><tbody>{% for row in snapshot.verdict.deep_analysis.capability_stack %}<tr><td><strong>{{ row.layer }}</strong></td><td>{{ row.capability }}</td><td>{{ row.stack }}</td><td>{{ row.acceptance }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+    {% if snapshot.verdict.deep_analysis.learning_order %}<div class="learning-block"><h3>建议学习与实践顺序</h3><ol class="learning-order">{% for item in snapshot.verdict.deep_analysis.learning_order %}<li><strong>{{ item.title }}</strong><p>{{ item.detail }}</p></li>{% endfor %}</ol></div>{% endif %}
+    {% if snapshot.verdict.deep_analysis.wrong_paths %}<div class="wrong-path-block"><h3>最容易走歪的路</h3><ul class="wrong-path-list">{% for item in snapshot.verdict.deep_analysis.wrong_paths %}<li><strong>{{ item.title }}</strong><p>{{ item.reason }}</p></li>{% endfor %}</ul></div>{% endif %}
+    {% if snapshot.verdict.deep_analysis.cost_and_risk %}<div class="cost-risk-note"><strong>预算、周期与残余风险</strong><p>{{ snapshot.verdict.deep_analysis.cost_and_risk }}</p></div>{% endif %}
+  </section>
+  {% endif %}
+
   <section class="public-section">
     <div class="section-heading"><span class="mono">01</span><div><h2>已经成立的部分</h2><p>有证据支持的优势不应被反方叙事抹去。</p></div></div>
     <ul class="check-list">{% for item in snapshot.verdict.strengths %}<li>{{ item }}</li>{% empty %}<li>当前快照没有记录已成立的优势。</li>{% endfor %}</ul>

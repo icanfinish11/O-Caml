@@ -44,6 +44,8 @@
 - `MinimumPath`（步骤、成本区间、周期、产出物、停止条件、if-then 计划）
 - `PracticeRecord`、`Debrief`、`DecisionRevision`
 - `SourceSnapshot`、`ApiUsage`、`PromptVersion`、`AuditLog`
+- `VerifiedDossier`（已核验参考档案：URL、证据列表、金标准报告与验证时间）
+- `Verdict.deep_analysis`（能力矩阵、学习顺序、错误路线、成本风险和辅助证据角色）
 
 任何影响判决的结论都必须能关联证据；删除证据采用撤销/留存审计方式，不直接破坏历史报告。
 
@@ -71,6 +73,7 @@
 - ASR/OCR/探测全部以独立子进程运行，单 Worker 串行，模型用完释放；生产服务器配置 2GB Swap，模型文件离线安装不联网下载。
 - yt-dlp 默认最多 3 次、2/4 秒退避，仅重试 412、超时和网络级下载失败；其他错误立即停止。重任务 ASR/OCR 不自动重试。
 - 用户视频正文未达门槛时写入 `NEEDS_INPUT` 与 `blocking_issue`，在搜索和 LLM 之前终止；上传材料通过 `ProjectUpload` 私有存储重新排队。
+- 对已经人工/实测审计过的目标 URL，可导入 `VerifiedDossier`；提交同 URL 时优先加载可核验证据和参考报告，不因平台临时 412 用无关搜索替代，也不消耗 LLM token。
 
 ## 6. 算法边界
 

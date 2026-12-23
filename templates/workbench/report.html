@@ -42,12 +42,13 @@
       <div class="toc-sticky">
         <span class="mono">CONTENTS</span>
         <a href="#verdict">01 判决与条件</a>
-        <a href="#matrix">02 判断矩阵</a>
-        <a href="#evidence">03 证据与反证</a>
-        <a href="#conflict">04 冲突与失败预演</a>
-        <a href="#minimum-path">05 最小路径</a>
-        <a href="#practice">06 实践与复盘</a>
-        <a href="#share">07 只读分享</a>
+        <a href="#capabilities">02 能力与技术栈</a>
+        <a href="#matrix">03 判断矩阵</a>
+        <a href="#evidence">04 证据与反证</a>
+        <a href="#conflict">05 冲突与失败预演</a>
+        <a href="#minimum-path">06 最小路径</a>
+        <a href="#practice">07 实践与复盘</a>
+        <a href="#share">08 只读分享</a>
         <div class="toc-foot"><span>模型</span><strong>{{ run.model_used|default:'规则引擎' }}</strong><small>{{ run.prompt_tokens }} / {{ run.completion_tokens }} tokens</small></div>
       </div>
     </aside>
@@ -69,8 +70,23 @@
         {% endif %}
       </section>
 
+      <section id="capabilities" class="report-section">
+        <div class="section-heading"><span class="mono">02</span><div><h2>能力与技术栈</h2><p>先把做出这个东西真正需要的能力说透；外部证据只用于佐证和校准。</p></div></div>
+        {% if verdict.deep_analysis %}
+          {% if verdict.deep_analysis.auxiliary_role %}<div class="auxiliary-role"><strong>辅助证据的角色</strong><span>{{ verdict.deep_analysis.auxiliary_role }}</span></div>{% endif %}
+          {% if verdict.deep_analysis.capability_stack %}
+          <div class="capability-table-wrap"><table class="capability-table"><thead><tr><th>能力层</th><th>必须掌握的能力</th><th>对应技术栈</th><th>验收标准</th></tr></thead><tbody>
+            {% for row in verdict.deep_analysis.capability_stack %}<tr><td><strong>{{ row.layer }}</strong></td><td>{{ row.capability }}</td><td>{{ row.stack }}</td><td>{{ row.acceptance }}</td></tr>{% endfor %}
+          </tbody></table></div>
+          {% endif %}
+          {% if verdict.deep_analysis.learning_order %}<div class="learning-block"><h3>建议学习与实践顺序</h3><ol class="learning-order">{% for item in verdict.deep_analysis.learning_order %}<li><strong>{{ item.title }}</strong><p>{{ item.detail }}</p></li>{% endfor %}</ol></div>{% endif %}
+          {% if verdict.deep_analysis.wrong_paths %}<div class="wrong-path-block"><h3>最容易走歪的路</h3><ul class="wrong-path-list">{% for item in verdict.deep_analysis.wrong_paths %}<li><strong>{{ item.title }}</strong><p>{{ item.reason }}</p></li>{% endfor %}</ul></div>{% endif %}
+          {% if verdict.deep_analysis.cost_and_risk %}<div class="cost-risk-note"><strong>预算、周期与残余风险</strong><p>{{ verdict.deep_analysis.cost_and_risk }}</p></div>{% endif %}
+        {% else %}<div class="empty-state"><strong>这份报告没有结构化能力矩阵。</strong><p>新的分析会生成能力层、技术栈、验收标准、学习顺序和错误路线。</p></div>{% endif %}
+      </section>
+
       <section id="matrix" class="report-section">
-        <div class="section-heading"><span class="mono">02</span><div><h2>判断矩阵</h2><p>每条判断都对应证据状态，而不是一句泛泛的“有风险”。</p></div></div>
+        <div class="section-heading"><span class="mono">03</span><div><h2>判断矩阵</h2><p>每条判断都对应证据状态，而不是一句泛泛的“有风险”。</p></div></div>
         {% if claims %}
         <div class="claim-list">
           {% for claim in claims %}
@@ -94,7 +110,7 @@
       </section>
 
       <section id="evidence" class="report-section">
-        <div class="section-heading"><span class="mono">03</span><div><h2>证据与反证</h2><p>原始摘录和定位信息保留在案，结论可以回到来源复核。</p></div></div>
+        <div class="section-heading"><span class="mono">04</span><div><h2>证据与反证</h2><p>原始摘录和定位信息保留在案，结论可以回到来源复核。</p></div></div>
         {% if run.search_stats %}
         <div class="search-scope">
           <div><span>检索查询</span><strong>{{ run.search_plan|length }}</strong></div>
@@ -121,7 +137,7 @@
       </section>
 
       <section id="conflict" class="report-section">
-        <div class="section-heading"><span class="mono">04</span><div><h2>冲突与失败预演</h2><p>如果这件事失败，最早会从哪里露出信号？</p></div></div>
+        <div class="section-heading"><span class="mono">05</span><div><h2>冲突与失败预演</h2><p>如果这件事失败，最早会从哪里露出信号？</p></div></div>
         <div class="two-column-notes">
           <div class="note-panel"><h3>最强反方</h3>
             {% if verdict.counterarguments %}
@@ -137,7 +153,7 @@
       </section>
 
       <section id="minimum-path" class="report-section">
-        <div class="section-heading"><span class="mono">05</span><div><h2>最小实现路径</h2><p>目标不是一次成功，而是用最低代价换到真实反馈。</p></div></div>
+        <div class="section-heading"><span class="mono">06</span><div><h2>最小实现路径</h2><p>目标不是一次成功，而是用最低代价换到真实反馈。</p></div></div>
         {% if path %}
         <div class="path-overview">
           <div class="path-deliverable"><span>交付物</span><strong>{{ path.deliverable }}</strong></div>
@@ -156,7 +172,7 @@
       </section>
 
       <section id="practice" class="report-section">
-        <div class="section-heading"><span class="mono">06</span><div><h2>实践与复盘</h2><p>做完再回来。真实花费与结果，比继续争论更有用。</p></div></div>
+        <div class="section-heading"><span class="mono">07</span><div><h2>实践与复盘</h2><p>做完再回来。真实花费与结果，比继续争论更有用。</p></div></div>
         {% if practices %}
         <div class="practice-timeline">
           {% for practice in practices %}
@@ -181,7 +197,7 @@
       </section>
 
       <section id="share" class="report-section">
-        <div class="section-heading"><span class="mono">07</span><div><h2>只读分享</h2><p>报告默认私密。分享的是冻结快照，不包含个人条件与后台信息。</p></div></div>
+        <div class="section-heading"><span class="mono">08</span><div><h2>只读分享</h2><p>报告默认私密。分享的是冻结快照，不包含个人条件与后台信息。</p></div></div>
         <form method="post" action="{% url 'workbench:project_share_create' project.pk %}" class="share-create">
           {% csrf_token %}<label for="{{ share_form.expiry_days.id_for_label }}">{{ share_form.expiry_days.label }}</label>{{ share_form.expiry_days }}<button type="submit" class="button button-ghost">生成只读链接</button>
         </form>

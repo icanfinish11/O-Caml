@@ -137,6 +137,17 @@ sha256sum /srv/ocaml/models/faster-whisper-base/model.bin
 
 期望 SHA-256：`d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9`。
 
+## 导入已核验参考档案
+
+私有金标准档案不进入代码 ZIP。需要时上传到服务器后执行：
+
+```bash
+cd /srv/ocaml
+sudo -u ocaml .venv/bin/python manage.py import_reference_dossier /path/to/BV14RULzhERj.json
+```
+
+导入后同 URL 的任务会复用已核验证据与参考报告，`model_used=verified_reference`、token 为 0；没有档案的新视频仍走视频提取、上传兜底或动态分析。
+
 2 核 2G 主机建议创建 2GB Swap。安装脚本会在磁盘余量超过 6GB 且无 Swap 时自动创建；也可手动执行 `fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile`，并写入 `/etc/fstab`。
 
 ## Debian 单机部署

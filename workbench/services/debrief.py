@@ -119,6 +119,7 @@ def freeze_report_snapshot(run) -> dict:
             "strengths": verdict.strengths if verdict else [],
             "counterarguments": verdict.counterarguments if verdict else [],
             "failure_modes": verdict.failure_modes if verdict else [],
+            "deep_analysis": verdict.deep_analysis if verdict else {},
             "is_fragile": verdict.is_fragile if verdict else True,
         },
         "claims": [

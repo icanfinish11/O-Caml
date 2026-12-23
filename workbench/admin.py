@@ -18,6 +18,7 @@ from .models import (
     ResearchRun,
     ShareLink,
     UserProfile,
+    VerifiedDossier,
     Verdict,
 )
 
@@ -154,6 +155,13 @@ class PromptVersionAdmin(admin.ModelAdmin):
 class DataSourceConfigAdmin(admin.ModelAdmin):
     list_display = ("name", "key", "enabled", "status", "last_checked_at", "updated_at")
     list_filter = ("enabled", "status")
+
+
+@admin.register(VerifiedDossier)
+class VerifiedDossierAdmin(admin.ModelAdmin):
+    list_display = ("title", "canonical_url", "verified_at", "updated_at")
+    search_fields = ("title", "canonical_url")
+    readonly_fields = ("created_at", "updated_at")
 
 
 @admin.register(EvidenceConflict)

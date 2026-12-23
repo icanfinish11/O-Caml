@@ -19,6 +19,7 @@ from workbench.models import (
     ProjectUpload,
     ResearchRun,
     ShareLink,
+    VerifiedDossier,
     Verdict,
 )
 from workbench.services.ai import AIJSONResult, AIServiceUnavailable
@@ -542,6 +543,80 @@ class PipelineTests(TestCase):
         self.assertEqual(result.verdict.key, Verdict.Key.INSUFFICIENT)
         self.assertEqual(result.search_stats["leads_added"], 1)
 
+    @patch("workbench.services.reporting.chat_json")
+    @patch("workbench.services.research.discover_search_candidates")
+    def test_verified_dossier_short_circuits_network_search_and_llm(self, discover, chat_json):
+        VerifiedDossier.objects.create(
+            canonical_url="https://bilibili.com/video/BV14RULzhERj",
+            title="金标准档案",
+            evidence=[
+                {
+                    "title": "视频审计证据",
+                    "url": "https://www.bilibili.com/video/BV14RULzhERj",
+                    "source_type": "reference_dossier",
+                    "publisher": "公开视频审计",
+                    "tier": 2,
+                    "stance": "neutral",
+                    "excerpt": "已审计的完整视频内容。",
+                    "locator": "video-audit",
+                    "independence_key": "reference:test",
+                    "is_direct": True,
+                    "metadata": {"reference": True},
+                }
+            ],
+            report_data={
+                "claims": [
+                    {
+                        "text": "这是 AI 原生动画短片",
+                        "status": "supported",
+                        "confidence": "high",
+                        "rationale": "作者评论和视频内容一致。",
+                        "supporting_evidence_ids": ["E1"],
+                        "opposing_evidence_ids": [],
+                    }
+                ],
+                "strengths": ["制作路线已核实"],
+                "counterarguments": [],
+                "conflicts": [],
+                "verdict": {
+                    "key": "validate_first",
+                    "headline": "先用样片验证",
+                    "summary": "先做 30 秒样片。",
+                    "conditions": ["完成 5 个镜头"],
+                    "confidence_note": "有视频与作者证据",
+                    "is_fragile": False,
+                },
+                "minimum_path": {
+                    "deliverable": "30 秒样片",
+                    "cost_low": 0,
+                    "cost_high": 500,
+                    "duration_days_low": 3,
+                    "duration_days_high": 7,
+                    "steps": [{"title": "做样片", "action": "完成 5 个镜头", "output": "样片"}],
+                    "stop_conditions": ["无法保持角色一致"],
+                    "questions": ["是否需要配音？"],
+                    "if_then": [{"if": "镜头不可用", "then": "缩到单镜头"}],
+                },
+                "failure_modes": ["直接做整片"],
+                "deep_analysis": {
+                    "capability_stack": [{"layer": "导演", "capability": "分镜", "stack": "分镜表", "acceptance": "5 个镜头"}],
+                    "learning_order": [{"title": "样片", "detail": "先做 30 秒"}],
+                    "wrong_paths": [{"title": "先学三渲二", "reason": "不是主路线"}],
+                    "cost_and_risk": "先小额验证",
+                    "auxiliary_role": "辅助证据不能替代视频拆解",
+                },
+            },
+        )
+        run = make_run(self.user, urls=["https://www.bilibili.com/video/BV14RULzhERj?vd_source=test"])
+        result = process_run(run.pk)
+        result.refresh_from_db()
+        self.assertEqual(result.status, ResearchRun.Status.COMPLETED)
+        self.assertEqual(result.model_used, "verified_reference")
+        self.assertEqual(result.prompt_tokens, 0)
+        self.assertEqual(result.verdict.deep_analysis["capability_stack"][0]["layer"], "导演")
+        discover.assert_not_called()
+        chat_json.assert_not_called()
+
 
 class AccessAndSharingTests(TestCase):
     def setUp(self):
@@ -702,6 +777,13 @@ class PageSmokeTests(TestCase):
             confidence_note="证据覆盖不足",
             coverage_note="0 条证据",
             strengths=["问题已经足够具体"],
+            deep_analysis={
+                "capability_stack": [{"layer": "能力", "capability": "拆镜", "stack": "分镜表", "acceptance": "可验收"}],
+                "learning_order": [{"title": "先样片", "detail": "先做 30 秒"}],
+                "wrong_paths": [{"title": "先学三渲二", "reason": "与目标不符"}],
+                "cost_and_risk": "先验证",
+                "auxiliary_role": "只作辅助",
+            },
             is_fragile=True,
         )
         MinimumPath.objects.create(
@@ -721,6 +803,8 @@ class PageSmokeTests(TestCase):
         self.assertContains(report, "证据不足，暂不能判决")
         self.assertContains(report, "检索查询")
         self.assertContains(report, "未核实线索")
+        self.assertContains(report, "能力与技术栈")
+        self.assertContains(report, "先学三渲二")
 
     def test_blocked_video_page_renders_upload_form(self):
         self.client.force_login(self.owner)

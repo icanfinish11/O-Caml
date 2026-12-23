@@ -302,6 +302,7 @@ class Verdict(models.Model):
     strengths = models.JSONField(default=list, blank=True)
     counterarguments = models.JSONField(default=list, blank=True)
     failure_modes = models.JSONField(default=list, blank=True)
+    deep_analysis = models.JSONField(default=dict, blank=True)
     is_fragile = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -452,6 +453,22 @@ class DataSourceConfig(models.Model):
     status = models.CharField(max_length=40, default="ready")
     last_checked_at = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class VerifiedDossier(models.Model):
+    canonical_url = models.CharField(max_length=700, unique=True)
+    title = models.CharField(max_length=240)
+    evidence = models.JSONField(default=list)
+    report_data = models.JSONField(default=dict, blank=True)
+    verified_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+
+    def __str__(self) -> str:
+        return self.title
 
 
 class AuditLog(models.Model):
