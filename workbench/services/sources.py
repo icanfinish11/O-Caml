@@ -4,6 +4,7 @@ import base64
 import hashlib
 import ipaddress
 import json
+import logging
 import re
 import socket
 from dataclasses import asdict, dataclass
@@ -16,11 +17,14 @@ from bs4 import BeautifulSoup
 from charset_normalizer import from_bytes
 from django.conf import settings
 
+from .video import VideoContentUnavailable, VideoExtraction, extract_video_content_url, is_video_url
+
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36 O-CamlResearch/0.1"
 )
+logger = logging.getLogger(__name__)
 URL_RE = re.compile(r"https?://[^\s<>\"'，。；：！？）】》]+")
 
 
@@ -68,6 +72,8 @@ def assert_public_url(url: str) -> None:
         raise SourceError("目标主机没有可用地址。")
     for raw_address in addresses:
         address = ipaddress.ip_address(raw_address.split("%", 1)[0])
+        if settings.ALLOW_PROXY_FAKE_IP_DNS and address in ipaddress.ip_network("198.18.0.0/15"):
+            continue
         if not address.is_global:
             raise SourceError("不允许读取私网、回环、链路本地或保留网段。")
 
@@ -292,6 +298,43 @@ def _bilibili_video(url: str, session: requests.Session) -> SourceDocument:
         f"收藏 {stats.get('favorite', 0)}，评论 {stats.get('reply', 0)}。标签：{tags_text}。"
         f" 简介摘录：{desc or '无'}。公开热评（仅为弱证据）：{comment_text}"
     )
+
+
+def document_from_video_extraction(
+    extraction: VideoExtraction,
+    *,
+    source_url: str = "",
+    independence_key: str | None = None,
+) -> SourceDocument:
+    url = source_url or extraction.source_url
+    host = (urlparse(url).hostname or "").lower().removeprefix("www.") if url else "upload"
+    key = independence_key or f"video-content:{host}:{hashlib.sha1(url.encode('utf-8')).hexdigest()[:16]}"
+    return SourceDocument(
+        title=extraction.title,
+        url=url,
+        source_type="video_content",
+        publisher=extraction.publisher or host,
+        tier=2,
+        excerpt=extraction.build_excerpt(),
+        locator=f"video-content;method={extraction.method};duration={extraction.duration:.1f}s",
+        independence_key=key,
+        is_direct=True,
+        metadata={
+            "duration": extraction.duration,
+            "method": extraction.method,
+            "language": extraction.language,
+            "language_probability": extraction.language_probability,
+            "transcript_chars": extraction.transcript_chars,
+            "ocr_unique_chars": extraction.ocr_unique_chars,
+            "transcript_coverage": extraction.transcript_coverage,
+            "transcript_attempted": extraction.transcript_attempted,
+            "ocr_attempted": extraction.ocr_attempted,
+            "attempts": extraction.attempts,
+            "content_ready": True,
+            "uploaded": not bool(url),
+            "original_name": extraction.original_name,
+        },
+    )
     return SourceDocument(
         title=video.get("title") or f"Bilibili {bvid}",
         url=f"https://www.bilibili.com/video/{bvid}",
@@ -470,10 +513,42 @@ def _article(url: str, session: requests.Session) -> SourceDocument:
     )
 
 
-def ingest_url(url: str, session: requests.Session | None = None) -> SourceDocument:
+def ingest_url(
+    url: str,
+    session: requests.Session | None = None,
+    extract_video: bool = True,
+) -> SourceDocument:
     session = session or requests.Session()
-    assert_public_url(url)
+    video_requested = is_video_url(url)
+    try:
+        assert_public_url(url)
+    except SourceError as exc:
+        if extract_video and video_requested:
+            raise VideoContentUnavailable(
+                "VIDEO_ADDRESS_REJECTED",
+                "视频地址未通过公网安全检查。",
+                attempts=[str(exc)],
+            ) from exc
+        raise
     host = (urlparse(url).hostname or "").lower()
+    if video_requested:
+        if extract_video:
+            try:
+                extraction = extract_video_content_url(url)
+                return document_from_video_extraction(extraction, source_url=url)
+            except VideoContentUnavailable:
+                raise
+            except Exception as exc:
+                logger.exception("Unexpected video extraction failure")
+                raise VideoContentUnavailable(
+                    "VIDEO_EXTRACTION_ERROR",
+                    "视频正文提取发生内部错误。",
+                    attempts=[f"内部错误：{type(exc).__name__}"],
+                ) from exc
+        if "bilibili.com" in host or host == "b23.tv":
+            return _bilibili_video(url, session)
+        if "youtube.com" in host or host == "youtu.be":
+            return _youtube_video(url, session)
     if host == "github.com" or host.endswith(".github.com"):
         path_parts = [part for part in urlparse(url).path.split("/") if part]
         if len(path_parts) >= 4 and path_parts[2] == "issues" and path_parts[3].isdigit():
@@ -490,16 +565,19 @@ def fetch_source_documents(
     urls: list[str],
     max_sources: int | None = None,
     on_progress: Callable[[int, str, SourceDocument | None, str], None] | None = None,
+    extract_video: bool = True,
 ) -> list[SourceDocument]:
     max_sources = min(max_sources or settings.RESEARCH_MAX_SOURCES, settings.RESEARCH_MAX_SOURCES)
     session = requests.Session()
     documents: list[SourceDocument] = []
     for index, url in enumerate(urls[:max_sources], start=1):
         try:
-            document = ingest_url(url, session=session)
+            document = ingest_url(url, session=session, extract_video=extract_video)
             documents.append(document)
             if on_progress:
                 on_progress(index, url, document, "")
+        except VideoContentUnavailable:
+            raise
         except Exception as exc:
             if on_progress:
                 on_progress(index, url, None, str(exc))

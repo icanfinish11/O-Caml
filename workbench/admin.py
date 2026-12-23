@@ -12,6 +12,7 @@ from .models import (
     MinimumPath,
     PracticeRecord,
     Project,
+    ProjectUpload,
     PromptVersion,
     ResearchEvent,
     ResearchRun,
@@ -46,6 +47,14 @@ class ProjectAdmin(admin.ModelAdmin):
     list_filter = ("category", "is_archived")
     search_fields = ("title", "input_text", "owner__username")
     readonly_fields = ("created_at", "updated_at")
+
+
+@admin.register(ProjectUpload)
+class ProjectUploadAdmin(admin.ModelAdmin):
+    list_display = ("original_name", "project", "uploaded_by", "kind", "size", "processed_at", "created_at")
+    list_filter = ("kind",)
+    search_fields = ("original_name", "project__title", "uploaded_by__username")
+    readonly_fields = ("size", "content_type", "created_at", "processed_at")
 
 
 @admin.register(ResearchRun)

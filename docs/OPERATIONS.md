@@ -108,6 +108,36 @@ uv run python manage.py check
 - `YOUTUBE_API_KEY`、`QWEN_API_KEY`：尚未配置时自动降级或保留扩展位。
 - `DEEPSEEK_INPUT_COST_PER_M`、`DEEPSEEK_OUTPUT_COST_PER_M`：按供应商当前价格填写，单位为每百万 tokens；不填时只统计 tokens，不伪造人民币成本。
 - `RESEARCH_MAX_SOURCES`：单次任务最多打开的正文来源数，默认 8；建议不要在没有扩容的 2G 主机上盲目调高。
+- `WHISPER_MODEL_PATH`：faster-whisper-base 本地目录，服务器默认 `/srv/ocaml/models/faster-whisper-base`。
+- `VIDEO_DOWNLOAD_MAX_ATTEMPTS`、`VIDEO_RETRY_BACKOFF_SECONDS`：视频平台瞬时故障重试次数与初始退避。
+- `YTDLP_COOKIES_FILE`：可选 Netscape Cookie 文件，权限应为 600，不提交仓库；仅使用本人已授权账号。
+- `YTDLP_PROXY`：可选合法代理地址；当前云服务器出口被 Bilibili 412 风控时，换网络/代理是最直接的恢复方式。
+- `YTDLP_IMPERSONATE`：默认 `chrome`，启用 curl-cffi 浏览器 TLS 指纹；无法解决 IP 级 412，但可降低其他站点的指纹拦截。
+
+## 视频模型安装（约 148MB，不进入代码 ZIP）
+
+本地 Windows 下载并校验：
+
+```powershell
+uv run python deploy/fetch_whisper_model.py --output private/models/faster-whisper-base
+```
+
+上传到服务器：
+
+```powershell
+scp -r private\models\faster-whisper-base root@服务器IP:/srv/ocaml/models/
+```
+
+服务器确认权限与哈希：
+
+```bash
+chown -R ocaml:ocaml /srv/ocaml/models/faster-whisper-base
+sha256sum /srv/ocaml/models/faster-whisper-base/model.bin
+```
+
+期望 SHA-256：`d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9`。
+
+2 核 2G 主机建议创建 2GB Swap。安装脚本会在磁盘余量超过 6GB 且无 Swap 时自动创建；也可手动执行 `fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile`，并写入 `/etc/fstab`。
 
 ## Debian 单机部署
 

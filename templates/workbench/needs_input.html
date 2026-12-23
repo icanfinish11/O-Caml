@@ -1,0 +1,50 @@
+{% extends 'workbench/base.html' %}
+{% block title %}等待补充视频内容 · {{ project.title }}{% endblock %}
+{% block content %}
+<header class="page-heading compact-heading">
+  <div><div class="eyebrow">CONTENT NOT READ · 内容未读取</div><h1>分析已停止。请先补充视频内容。</h1></div>
+  <p class="heading-note">标题、简介、评论、封面和搜索结果不等于视频内容。在取得字幕、对白或可核验画面文字之前，系统不会继续搜索、调用报告模型或给出建议。</p>
+</header>
+
+<section class="blocked-sheet">
+  <div class="blocked-mark" aria-hidden="true">停止<br>分析</div>
+  <div>
+    <span class="mono blocked-code">{{ issue.code|default:'VIDEO_CONTENT_UNAVAILABLE' }}</span>
+    <h2>没有读取到足够的视频正文</h2>
+    <p>{{ issue.message|default:'平台下载或内容提取失败，无法确认视频实际讲了什么、画面展示了什么。' }}</p>
+    <div class="blocked-note"><strong>没有生成任何意见或报告。</strong><span>避免根据标题和搜索片段写出与用户目标不相干的结论。</span></div>
+  </div>
+</section>
+
+<div class="blocked-layout">
+  <section class="fact-sheet">
+    <div class="panel-rule"><span>已尝试的通道</span><span class="mono">ATTEMPTS</span></div>
+    <ol class="attempt-list">
+      {% for attempt in issue.attempts %}<li>{{ attempt }}</li>{% empty %}<li>平台下载或内容探测失败，没有取得可验证正文。</li>{% endfor %}
+    </ol>
+    <div class="blocked-rule"><strong>判定门槛</strong><p>需要可核对的字幕/转写/画面文字，带时间戳或帧号；仅有一段碎片或元数据仍不会继续。</p></div>
+    <form method="post" action="{% url 'workbench:project_rerun' project.pk %}" class="manual-retry-form">
+      {% csrf_token %}
+      <button type="submit" class="button button-ghost">重新尝试平台读取</button>
+      <span>仅用于限流或网络故障恢复后手动重试；不会在后台无限重试。</span>
+    </form>
+  </section>
+
+  <section class="upload-panel">
+    <div class="panel-rule"><span>补充材料后继续</span><span class="mono">UPLOAD</span></div>
+    <h2>上传你手头的文件</h2>
+    <p>上传后重新排队，系统直接从文件提取，不再依赖 Bilibili、YouTube 等平台下载。</p>
+    <form method="post" action="{% url 'workbench:project_upload' project.pk %}" enctype="multipart/form-data" class="upload-form">
+      {% csrf_token %}
+      <div class="field-group"><label for="{{ upload_form.file.id_for_label }}">{{ upload_form.file.label }}</label>{{ upload_form.file }}</div>
+      <ul class="upload-rules">
+        <li><strong>视频</strong> MP4/WebM/MOV/MKV，最多 300MB、30 分钟</li>
+        <li><strong>音频</strong> MP3/M4A/WAV/FLAC，最多 100MB</li>
+        <li><strong>文字稿</strong> SRT/VTT/TXT/MD，最多 5MB；适合不方便上传媒体时使用</li>
+      </ul>
+      <button type="submit" class="button button-primary button-large">上传并重新提取 <span aria-hidden="true">→</span></button>
+    </form>
+  </section>
+</div>
+<div class="back-row"><a href="{% url 'workbench:home' %}" class="inline-link">返回校准台</a><span class="muted-copy">不生成推测性报告，是当前任务的正确结果。</span></div>
+{% endblock %}

@@ -11,7 +11,7 @@ PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 APP_DIR="/srv/ocaml"
 SERVICE_USER="ocaml"
 
-for directory in config workbench templates static deploy docs; do
+for directory in config workbench templates static deploy docs third_party; do
   install -d "${APP_DIR}/${directory}"
   rsync -a "${PROJECT_DIR}/${directory}/" "${APP_DIR}/${directory}/"
 done
@@ -19,6 +19,7 @@ install -m 0644 "${PROJECT_DIR}/manage.py" "${APP_DIR}/manage.py"
 install -m 0644 "${PROJECT_DIR}/gunicorn.conf.py" "${APP_DIR}/gunicorn.conf.py"
 install -m 0644 "${PROJECT_DIR}/requirements.txt" "${APP_DIR}/requirements.txt"
 install -m 0644 "${PROJECT_DIR}/README.md" "${APP_DIR}/README.md"
+install -m 0644 "${PROJECT_DIR}/THIRD_PARTY_NOTICES.md" "${APP_DIR}/THIRD_PARTY_NOTICES.md"
 
 "${APP_DIR}/.venv/bin/pip" install --requirement "${APP_DIR}/requirements.txt"
 chown -R "${SERVICE_USER}:${SERVICE_USER}" "${APP_DIR}"

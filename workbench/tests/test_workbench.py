@@ -4,6 +4,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -15,6 +16,7 @@ from workbench.models import (
     MinimumPath,
     PracticeRecord,
     Project,
+    ProjectUpload,
     ResearchRun,
     ShareLink,
     Verdict,
@@ -33,6 +35,13 @@ from workbench.services.search import (
     clean_topic,
 )
 from workbench.services.sources import SourceDocument, SourceError, assert_public_url, extract_urls
+from workbench.services.sources import document_from_video_extraction
+from workbench.services.video import (
+    VideoContentUnavailable,
+    VideoExtraction,
+    _with_retry,
+    is_video_url,
+)
 
 
 def make_user(username: str = "owner", staff: bool = False) -> User:
@@ -278,6 +287,137 @@ class EvidenceAndReportTests(TestCase):
         self.assertEqual(data["verdict"]["key"], "insufficient")
         run.refresh_from_db()
         self.assertEqual(run.model_used, "规则引擎")
+
+
+@override_settings(DEEPSEEK_API_KEY="", RESEARCH_MAX_SOURCES=8)
+class VideoPolicyTests(TestCase):
+    def setUp(self):
+        self.user = make_user()
+
+    def test_video_urls_and_media_extensions_are_detected(self):
+        self.assertTrue(is_video_url("https://www.bilibili.com/video/BV14RULzhERj"))
+        self.assertTrue(is_video_url("https://youtu.be/abc123"))
+        self.assertTrue(is_video_url("https://cdn.example.com/demo.mp4"))
+        self.assertFalse(is_video_url("https://github.com/example/repo"))
+
+    @override_settings(VIDEO_DOWNLOAD_MAX_ATTEMPTS=3, VIDEO_RETRY_BACKOFF_SECONDS=0)
+    def test_retry_only_transient_video_failures_with_backoff_log(self):
+        calls = {"count": 0}
+
+        def operation():
+            calls["count"] += 1
+            if calls["count"] == 1:
+                raise VideoContentUnavailable("RATE_LIMITED", "平台限流")
+            if calls["count"] == 2:
+                raise VideoContentUnavailable("TIMEOUT", "超时")
+            return "ok"
+
+        attempts = []
+        self.assertEqual(_with_retry("下载", attempts, operation), "ok")
+        self.assertEqual(calls["count"], 3)
+        self.assertTrue(any("RATE_LIMITED" in item and "重试" in item for item in attempts))
+
+    @override_settings(VIDEO_DOWNLOAD_MAX_ATTEMPTS=3, VIDEO_RETRY_BACKOFF_SECONDS=0)
+    def test_non_retryable_video_failure_stops_after_first_attempt(self):
+        calls = {"count": 0}
+
+        def operation():
+            calls["count"] += 1
+            raise VideoContentUnavailable("LOGIN_REQUIRED", "需要登录")
+
+        with self.assertRaises(VideoContentUnavailable):
+            _with_retry("下载", [], operation)
+        self.assertEqual(calls["count"], 1)
+
+    @patch("workbench.services.reporting.chat_json")
+    @patch("workbench.services.research.discover_search_candidates")
+    @patch("workbench.services.sources.ingest_url")
+    def test_unreadable_user_video_stops_search_and_llm(self, ingest_url, discover, chat_json):
+        run = make_run(self.user, urls=["https://www.bilibili.com/video/BV14RULzhERj"])
+        ingest_url.side_effect = VideoContentUnavailable(
+            "LOGIN_REQUIRED",
+            "该视频需要登录或 Cookie 才能读取。",
+            attempts=["yt-dlp 元数据探测失败：LOGIN_REQUIRED"],
+        )
+        result = process_run(run.pk)
+        result.refresh_from_db()
+        self.assertEqual(result.status, ResearchRun.Status.NEEDS_INPUT)
+        self.assertEqual(result.blocking_issue["code"], "LOGIN_REQUIRED")
+        discover.assert_not_called()
+        chat_json.assert_not_called()
+        self.assertEqual(result.evidence_items.count(), 0)
+
+    @patch("workbench.services.reporting.chat_json", side_effect=AIServiceUnavailable("offline"))
+    @patch("workbench.services.research.discover_search_candidates")
+    @patch("workbench.services.sources.ingest_url")
+    def test_readable_video_content_enters_evidence_pool(self, ingest_url, discover, chat_json):
+        extraction = VideoExtraction(
+            title="真实视频",
+            source_url="https://www.bilibili.com/video/BV14RULzhERj",
+            publisher="UP主",
+            duration=120,
+            method="asr",
+            language="ja",
+            language_probability=0.99,
+            transcript_segments=[{"start": 0, "end": 90, "text": "これは動画の内容を説明する十分な長さの文字起こしです。" * 3}],
+            transcript_chars=120,
+            transcript_coverage=90,
+        )
+        document = document_from_video_extraction(extraction)
+        ingest_url.return_value = document
+        discover.return_value = SearchDiscovery([], [], {"providers": {}, "raw_candidates": 0, "selected_candidates": 0})
+        run = make_run(self.user, urls=["https://www.bilibili.com/video/BV14RULzhERj"])
+        result = process_run(run.pk)
+        result.refresh_from_db()
+        self.assertEqual(result.status, ResearchRun.Status.COMPLETED)
+        evidence = result.evidence_items.get()
+        self.assertEqual(evidence.source_type, "video_content")
+        self.assertEqual(evidence.tier, 2)
+        self.assertTrue(evidence.metadata["content_ready"])
+
+    @patch("workbench.services.reporting.chat_json", side_effect=AIServiceUnavailable("offline"))
+    @patch("workbench.services.research.discover_search_candidates")
+    def test_uploaded_transcript_bypasses_platform_video_download(self, discover, chat_json):
+        run = make_run(self.user, urls=[])
+        transcript_text = "这是用户上传的视频文字稿，用来验证系统不会继续依赖平台下载，并且会基于真实内容继续研究。" * 2
+        material = ProjectUpload.objects.create(
+            project=run.project,
+            uploaded_by=self.user,
+            kind=ProjectUpload.Kind.TRANSCRIPT,
+            file=SimpleUploadedFile("transcript.txt", transcript_text.encode("utf-8"), content_type="text/plain"),
+            original_name="transcript.txt",
+            content_type="text/plain",
+            size=len(transcript_text.encode("utf-8")),
+        )
+        run.constraints_snapshot = {"upload_id": material.pk}
+        run.save(update_fields=["constraints_snapshot"])
+        discover.return_value = SearchDiscovery([], [], {"providers": {}, "raw_candidates": 0, "selected_candidates": 0})
+        try:
+            result = process_run(run.pk)
+            result.refresh_from_db()
+            material.refresh_from_db()
+            self.assertEqual(result.status, ResearchRun.Status.COMPLETED)
+            evidence = result.evidence_items.get()
+            self.assertEqual(evidence.source_type, "video_content")
+            self.assertEqual(evidence.metadata["method"], "uploaded_transcript")
+            self.assertIsNotNone(material.processed_at)
+        finally:
+            material.file.delete(save=False)
+
+    def test_upload_view_queues_new_run_after_blocked_video(self):
+        run = make_run(self.user, urls=["https://www.bilibili.com/video/BV14RULzhERj"])
+        run.status = ResearchRun.Status.NEEDS_INPUT
+        run.blocking_issue = {"code": "RATE_LIMITED", "message": "平台限流", "attempts": []}
+        run.save(update_fields=["status", "blocking_issue"])
+        self.client.force_login(self.user)
+        upload = SimpleUploadedFile("clip.txt", ("这是一个足够长的上传文字稿内容，用于验证上传入口和重新排队流程。" * 3).encode("utf-8"), content_type="text/plain")
+        response = self.client.post(reverse("workbench:project_upload", args=[run.project.pk]), {"file": upload})
+        self.assertEqual(response.status_code, 302)
+        material = ProjectUpload.objects.get()
+        rerun = run.project.runs.order_by("-created_at").first()
+        self.assertEqual(rerun.status, ResearchRun.Status.QUEUED)
+        self.assertEqual(rerun.constraints_snapshot["upload_id"], material.pk)
+        material.file.delete(save=False)
 
 
 class QueryPlanningTests(TestCase):
@@ -581,3 +721,19 @@ class PageSmokeTests(TestCase):
         self.assertContains(report, "证据不足，暂不能判决")
         self.assertContains(report, "检索查询")
         self.assertContains(report, "未核实线索")
+
+    def test_blocked_video_page_renders_upload_form(self):
+        self.client.force_login(self.owner)
+        run = make_run(self.owner, urls=["https://www.bilibili.com/video/BV14RULzhERj"])
+        run.status = ResearchRun.Status.NEEDS_INPUT
+        run.finished_at = timezone.now()
+        run.blocking_issue = {
+            "code": "NO_READABLE_CONTENT",
+            "message": "未提取到足够的对白字幕、语音转写或画面文字。",
+            "attempts": ["音频转写：0 字", "关键帧 OCR：0 字"],
+        }
+        run.save(update_fields=["status", "finished_at", "blocking_issue"])
+        response = self.client.get(reverse("workbench:project_detail", args=[run.project.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "分析已停止")
+        self.assertContains(response, "上传并重新提取")

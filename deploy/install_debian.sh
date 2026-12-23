@@ -21,6 +21,17 @@ PY
 apt-get update
 apt-get install -y --no-install-recommends python3 python3-venv python3-pip ca-certificates rsync curl
 
+if command -v swapon >/dev/null 2>&1 && [[ -z "$(swapon --show --noheadings 2>/dev/null)" ]] && [[ ! -f /swapfile ]]; then
+  AVAILABLE_MB="$(df -Pm / | awk 'NR==2 {print $4}')"
+  if [[ "${AVAILABLE_MB}" -gt 6000 ]]; then
+    fallocate -l 2G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
+    chmod 0600 /swapfile
+    mkswap /swapfile >/dev/null
+    swapon /swapfile
+    grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  fi
+fi
+
 if ! id -u "${SERVICE_USER}" >/dev/null 2>&1; then
   useradd --system --home-dir "${APP_DIR}" --shell /usr/sbin/nologin "${SERVICE_USER}"
 fi
@@ -29,7 +40,7 @@ install -d -o "${SERVICE_USER}" -g "${SERVICE_USER}" \
   "${APP_DIR}" "${APP_DIR}/logs" "${APP_DIR}/backups" \
   "${APP_DIR}/private" "${APP_DIR}/staticfiles" "${APP_DIR}/media"
 
-for directory in config workbench templates static deploy docs; do
+for directory in config workbench templates static deploy docs third_party; do
   install -d "${APP_DIR}/${directory}"
   rsync -a "${PROJECT_DIR}/${directory}/" "${APP_DIR}/${directory}/"
 done
@@ -37,6 +48,7 @@ install -m 0644 "${PROJECT_DIR}/manage.py" "${APP_DIR}/manage.py"
 install -m 0644 "${PROJECT_DIR}/gunicorn.conf.py" "${APP_DIR}/gunicorn.conf.py"
 install -m 0644 "${PROJECT_DIR}/requirements.txt" "${APP_DIR}/requirements.txt"
 install -m 0644 "${PROJECT_DIR}/README.md" "${APP_DIR}/README.md"
+install -m 0644 "${PROJECT_DIR}/THIRD_PARTY_NOTICES.md" "${APP_DIR}/THIRD_PARTY_NOTICES.md"
 
 install -d -m 0750 -o root -g "${SERVICE_USER}" /etc/ocaml
 if [[ ! -f "${ENV_FILE}" ]]; then
@@ -62,6 +74,20 @@ RESEARCH_MAX_SOURCES=8
 RESEARCH_FETCH_TIMEOUT=18
 RESEARCH_LLM_TIMEOUT=75
 RESEARCH_SOFT_COST_LIMIT=3.0
+WHISPER_MODEL_PATH=${APP_DIR}/models/faster-whisper-base
+YTDLP_COOKIES_FILE=
+YTDLP_PROXY=
+YTDLP_IMPERSONATE=chrome
+VIDEO_MAX_DURATION_SECONDS=1800
+VIDEO_MAX_DOWNLOAD_BYTES=262144000
+VIDEO_DOWNLOAD_TIMEOUT=20
+VIDEO_DOWNLOAD_MAX_ATTEMPTS=3
+VIDEO_RETRY_BACKOFF_SECONDS=2
+VIDEO_ASR_TIMEOUT_SECONDS=1200
+VIDEO_OCR_TIMEOUT_SECONDS=900
+VIDEO_OCR_MAX_FRAMES=16
+VIDEO_ASR_CPU_THREADS=2
+VIDEO_UPLOAD_MAX_BYTES=314572800
 EOF
   chown root:"${SERVICE_USER}" "${ENV_FILE}"
   chmod 0640 "${ENV_FILE}"
@@ -74,6 +100,10 @@ chown -R "${SERVICE_USER}:${SERVICE_USER}" "${APP_DIR}"
 
 runuser -u "${SERVICE_USER}" -- bash -lc \
   "cd '${APP_DIR}' && DJANGO_DEBUG=false .venv/bin/python manage.py migrate --noinput && DJANGO_DEBUG=false .venv/bin/python manage.py collectstatic --noinput"
+
+if [[ ! -f "${APP_DIR}/models/faster-whisper-base/model.bin" ]]; then
+  echo "提示：尚未安装 Whisper 模型。部署完成后请按 docs/OPERATIONS.md 上传到 ${APP_DIR}/models/faster-whisper-base。"
+fi
 
 install -m 0644 "${PROJECT_DIR}/deploy/ocaml-web.service" /etc/systemd/system/ocaml-web.service
 install -m 0644 "${PROJECT_DIR}/deploy/ocaml-worker.service" /etc/systemd/system/ocaml-worker.service

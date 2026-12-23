@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import secrets
 import string
+import uuid
 from datetime import timedelta
 from decimal import Decimal
 
@@ -12,6 +13,8 @@ from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.urls import reverse
 from django.utils import timezone
+
+from .storage import PrivateUploadStorage
 
 
 class UserProfile(models.Model):
@@ -119,6 +122,7 @@ class ResearchRun(models.Model):
         RESEARCHING = "researching", "正在取证"
         VERIFYING = "verifying", "核验冲突"
         DRAFTING = "drafting", "形成判决"
+        NEEDS_INPUT = "needs_input", "等待补充材料"
         COMPLETED = "completed", "已完成"
         FAILED = "failed", "失败"
         CANCELLED = "cancelled", "已取消"
@@ -151,6 +155,7 @@ class ResearchRun(models.Model):
     constraints_snapshot = models.JSONField(default=dict, blank=True)
     search_plan = models.JSONField(default=list, blank=True)
     search_stats = models.JSONField(default=dict, blank=True)
+    blocking_issue = models.JSONField(default=dict, blank=True)
     error_message = models.TextField(blank=True)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
@@ -165,7 +170,12 @@ class ResearchRun(models.Model):
 
     @property
     def is_terminal(self) -> bool:
-        return self.status in {self.Status.COMPLETED, self.Status.FAILED, self.Status.CANCELLED}
+        return self.status in {
+            self.Status.COMPLETED,
+            self.Status.NEEDS_INPUT,
+            self.Status.FAILED,
+            self.Status.CANCELLED,
+        }
 
     @property
     def evidence_count(self) -> int:
@@ -317,6 +327,34 @@ class MinimumPath(models.Model):
     stop_conditions = models.JSONField(default=list)
     questions = models.JSONField(default=list)
     if_then = models.JSONField(default=list)
+
+
+def private_upload_path(instance, filename: str) -> str:
+    suffix = "." + filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    return f"{instance.project_id}/{uuid.uuid4().hex}{suffix}"
+
+
+private_upload_storage = PrivateUploadStorage()
+
+
+class ProjectUpload(models.Model):
+    class Kind(models.TextChoices):
+        VIDEO = "video", "视频文件"
+        AUDIO = "audio", "音频文件"
+        TRANSCRIPT = "transcript", "字幕或文字稿"
+
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="uploads")
+    uploaded_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name="uploads")
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    file = models.FileField(upload_to=private_upload_path, storage=private_upload_storage)
+    original_name = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=120, blank=True)
+    size = models.PositiveBigIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
 
 
 class PracticeRecord(models.Model):

@@ -3,11 +3,13 @@ from __future__ import annotations
 import re
 
 from django import forms
+from django.conf import settings
 from django.contrib.auth import password_validation
 from django.contrib.auth.models import User
 from django.contrib.auth.validators import UnicodeUsernameValidator
 
 from .models import InviteCode, PracticeRecord, Project, ResearchRun, UserProfile
+from .services.video import classify_upload
 
 
 INPUT_CLASS = "field-input"
@@ -282,3 +284,36 @@ class InviteCreateForm(forms.Form):
     )
     max_uses = forms.IntegerField(label="可用次数", min_value=1, max_value=50, initial=1, widget=forms.NumberInput(attrs={"class": INPUT_CLASS}))
     valid_days = forms.IntegerField(label="有效天数", min_value=1, max_value=365, initial=14, widget=forms.NumberInput(attrs={"class": INPUT_CLASS}))
+
+
+class ProjectUploadForm(forms.Form):
+    file = forms.FileField(
+        label="上传视频、音频或文字稿",
+        widget=forms.ClearableFileInput(
+            attrs={
+                "class": "field-input upload-input",
+                "accept": ".mp4,.webm,.mov,.mkv,.m4v,.avi,.mp3,.m4a,.wav,.ogg,.flac,.aac,.opus,.srt,.vtt,.txt,.md",
+            }
+        ),
+    )
+
+    def clean_file(self):
+        uploaded = self.cleaned_data["file"]
+        kind = classify_upload(uploaded.name)
+        if kind is None:
+            raise forms.ValidationError("仅支持常见视频、音频，或 SRT/VTT/TXT/MD 文字稿。")
+        limits = {
+            "video": settings.VIDEO_UPLOAD_MAX_BYTES,
+            "audio": 100 * 1024 * 1024,
+            "transcript": 5 * 1024 * 1024,
+        }
+        if not uploaded.size or uploaded.size > limits[kind]:
+            raise forms.ValidationError(
+                {
+                    "video": "视频文件不能超过 300MB。",
+                    "audio": "音频文件不能超过 100MB。",
+                    "transcript": "字幕或文字稿不能超过 5MB。",
+                }[kind]
+            )
+        self.upload_kind = kind
+        return uploaded

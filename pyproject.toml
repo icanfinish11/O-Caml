@@ -12,6 +12,12 @@ dependencies = [
     "gunicorn>=23,<24",
     "whitenoise>=6.9,<7",
     "ddgs>=9,<10",
+    "yt-dlp>=2026.1,<2027",
+    "faster-whisper>=1.2,<2",
+    "av>=11,<19",
+    "rapidocr>=3,<4",
+    "onnxruntime>=1.20,<2",
+    "curl-cffi>=0.13,<1",
 ]
 
 [tool.django]

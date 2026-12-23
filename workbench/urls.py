@@ -16,6 +16,7 @@ urlpatterns = [
     path("runs/<int:pk>/cancel/", views.run_cancel, name="run_cancel"),
     path("projects/<int:pk>/", views.project_detail, name="project_detail"),
     path("projects/<int:pk>/rerun/", views.project_rerun, name="project_rerun"),
+    path("projects/<int:pk>/upload-material/", views.project_upload, name="project_upload"),
     path("projects/<int:pk>/share/", views.project_share_create, name="project_share_create"),
     path("shares/<int:pk>/revoke/", views.share_revoke, name="share_revoke"),
     path("s/<str:token>/", views.share_view, name="share_view"),

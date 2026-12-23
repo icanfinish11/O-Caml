@@ -17,7 +17,16 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
-from .forms import InviteCreateForm, LoginForm, PracticeRecordForm, ProfileForm, ProjectCreateForm, RegisterForm, ShareLinkForm
+from .forms import (
+    InviteCreateForm,
+    LoginForm,
+    PracticeRecordForm,
+    ProfileForm,
+    ProjectCreateForm,
+    ProjectUploadForm,
+    RegisterForm,
+    ShareLinkForm,
+)
 from .models import (
     ApiUsage,
     AuditLog,
@@ -27,6 +36,7 @@ from .models import (
     InviteCode,
     PracticeRecord,
     Project,
+    ProjectUpload,
     ResearchEvent,
     ResearchRun,
     ShareLink,
@@ -186,7 +196,7 @@ def home(request):
 @login_required
 def run_live(request, pk: int):
     run = _owned_run(request, pk)
-    if run.status == ResearchRun.Status.COMPLETED:
+    if run.status in {ResearchRun.Status.COMPLETED, ResearchRun.Status.NEEDS_INPUT}:
         return redirect("workbench:project_detail", pk=run.project_id)
     events = list(run.events.all()[:80])
     initial_seq = max((event.sequence for event in events), default=0)
@@ -227,6 +237,8 @@ def run_status(request, pk: int):
     }
     if run.status == ResearchRun.Status.COMPLETED:
         data["next_url"] = reverse("workbench:project_detail", args=[run.project_id])
+    elif run.status == ResearchRun.Status.NEEDS_INPUT:
+        data["next_url"] = reverse("workbench:project_detail", args=[run.project_id])
     return JsonResponse(data)
 
 
@@ -247,6 +259,17 @@ def project_detail(request, pk: int):
         raise Http404("项目还没有研究任务。")
     if not latest.is_terminal:
         return redirect("workbench:run_live", pk=latest.pk)
+    if latest.status == ResearchRun.Status.NEEDS_INPUT:
+        return render(
+            request,
+            "workbench/needs_input.html",
+            {
+                "project": project,
+                "run": latest,
+                "issue": latest.blocking_issue or {},
+                "upload_form": ProjectUploadForm(),
+            },
+        )
     verdict = getattr(latest, "verdict", None)
     path = getattr(latest, "minimum_path", None)
     claims = list(latest.claims.prefetch_related("supporting_evidence", "opposing_evidence"))
@@ -298,6 +321,48 @@ def project_rerun(request, pk: int):
     )
     emit_event(run, ResearchEvent.EventType.PLAN, "重新核验已进入队列", "本次会重新读取当前公开数据，旧报告继续保留。")
     _audit(request.user, "rerun_project", "research_run", run.pk)
+    return redirect("workbench:run_live", pk=run.pk)
+
+
+@login_required
+@require_POST
+def project_upload(request, pk: int):
+    project = _owned_project(request, pk)
+    previous = project.runs.order_by("-created_at").first()
+    form = ProjectUploadForm(request.POST, request.FILES)
+    if not form.is_valid():
+        messages.error(request, "上传未保存：" + "；".join(str(error) for errors in form.errors.values() for error in errors))
+        return redirect("workbench:project_detail", pk=project.pk)
+    uploaded = form.cleaned_data["file"]
+    material = ProjectUpload.objects.create(
+        project=project,
+        uploaded_by=request.user,
+        kind=form.upload_kind,
+        file=uploaded,
+        original_name=uploaded.name[:255],
+        content_type=(getattr(uploaded, "content_type", "") or "")[:120],
+        size=uploaded.size,
+    )
+    constraints = dict(previous.constraints_snapshot) if previous else {}
+    constraints["upload_id"] = material.pk
+    mode = previous.mode if previous else ResearchRun.Mode.COMPREHENSIVE
+    depth = previous.depth if previous else ResearchRun.Depth.STANDARD
+    run = ResearchRun.objects.create(
+        project=project,
+        initiated_by=request.user,
+        mode=mode,
+        depth=depth,
+        evidence_goal=depth_source_goal(depth),
+        constraints_snapshot=constraints,
+    )
+    emit_event(
+        run,
+        ResearchEvent.EventType.PLAN,
+        "上传材料已进入队列",
+        f"收到 {material.get_kind_display()}：{material.original_name}。系统将直接从上传内容提取，不再依赖平台下载。",
+    )
+    _audit(request.user, "upload_material", "project_upload", material.pk, {"kind": material.kind, "size": material.size})
+    messages.success(request, "上传材料已保存，任务已进入后台处理队列。")
     return redirect("workbench:run_live", pk=run.pk)
 
 

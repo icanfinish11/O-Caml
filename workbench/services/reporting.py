@@ -83,10 +83,11 @@ def build_evidence_context(evidence: list[Evidence]) -> str:
             if item.source_type == "search_snippet"
             else "VERIFIED_SOURCE"
         )
+        excerpt_limit = 5200 if item.source_type == "video_content" else 1500
         blocks.append(
             f"[E{index}] {item.title}\n"
             f"type={item.source_type}; tier=T{item.tier}; publisher={item.publisher}; url={item.url}; verification={verification}\n"
-            f"excerpt: {item.excerpt[:1500]}"
+            f"excerpt: {item.excerpt[:excerpt_limit]}"
         )
     return "\n\n".join(blocks) or "（没有取得外部证据）"
 

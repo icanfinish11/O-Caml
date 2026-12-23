@@ -9,7 +9,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from workbench.models import Evidence, Project, ResearchEvent, ResearchRun
+from workbench.models import Evidence, Project, ProjectUpload, ResearchEvent, ResearchRun
 
 from . import sources as source_service
 from .ai import AIResponseError, AIServiceUnavailable
@@ -17,6 +17,7 @@ from .query_planning import plan_ai_search_queries
 from .reporting import evaluate_evidence_gate, persist_report, synthesize_report
 from .search import SearchCandidate, discover_search_candidates
 from .sources import SourceDocument
+from .video import VideoContentUnavailable, extract_uploaded_transcript, extract_video_content_local
 
 
 logger = logging.getLogger(__name__)
@@ -108,7 +109,45 @@ def process_run(run_id: int) -> ResearchRun:
         direct_urls = list(run.project.input_urls or [])
         documents: list[SourceDocument] = []
         max_sources = max(1, settings.RESEARCH_MAX_SOURCES)
-        direct_urls_limited = direct_urls[:max_sources]
+        upload_id = (run.constraints_snapshot or {}).get("upload_id")
+        upload = ProjectUpload.objects.filter(pk=upload_id, project=run.project).first() if upload_id else None
+        if upload:
+            run.current_stage = "读取用户上传的材料"
+            run.progress = 10
+            run.save(update_fields=["current_stage", "progress"])
+            emit_event(
+                run,
+                ResearchEvent.EventType.PLAN,
+                "从上传文件提取视频正文",
+                f"{upload.get_kind_display()}：{upload.original_name}。本次不再依赖平台下载。",
+            )
+            local_path = upload.file.path
+            if upload.kind == ProjectUpload.Kind.TRANSCRIPT:
+                extraction = extract_uploaded_transcript(local_path, upload.original_name, upload.original_name)
+            else:
+                extraction = extract_video_content_local(
+                    local_path,
+                    upload.original_name,
+                    original_name=upload.original_name,
+                )
+            upload_key = "upload:" + sha256(
+                f"{upload.pk}:{upload.original_name}:{local_path}".encode("utf-8")
+            ).hexdigest()[:20]
+            document = source_service.document_from_video_extraction(extraction, independence_key=upload_key)
+            Evidence.objects.create(run=run, **document.as_evidence_kwargs())
+            documents.append(document)
+            upload.processed_at = timezone.now()
+            upload.save(update_fields=["processed_at"])
+            emit_event(
+                run,
+                ResearchEvent.EventType.EVIDENCE,
+                f"上传材料提取成功：{extraction.method}",
+                f"{extraction.transcript_chars} 字转写 · 画面 OCR {'已执行' if extraction.ocr_attempted else '未执行'} · 时长 {extraction.duration:.1f} 秒",
+                {"method": extraction.method, "duration": extraction.duration},
+            )
+
+        direct_capacity = max(0, max_sources - len(documents))
+        direct_urls_limited = direct_urls[:direct_capacity]
         if direct_urls_limited:
             run.current_stage = "读取你提供的来源"
             run.progress = 16
@@ -138,11 +177,14 @@ def process_run(run_id: int) -> ResearchRun:
                 run.current_stage = f"已处理 {index}/{len(direct_urls_limited)} 个指定来源"
                 run.save(update_fields=["progress", "current_stage"])
 
-            documents = source_service.fetch_source_documents(
+            existing_documents = list(documents)
+            direct_documents = source_service.fetch_source_documents(
                 direct_urls_limited,
-                max_sources=max_sources,
+                max_sources=direct_capacity,
                 on_progress=handle_progress,
+                extract_video=not bool(upload),
             )
+            documents = existing_documents + direct_documents
 
         if _cancelled(run):
             _finish_cancelled(run)
@@ -224,7 +266,11 @@ def process_run(run_id: int) -> ResearchRun:
                             _finish_cancelled(run)
                             return run
                         try:
-                            document = source_service.ingest_url(candidate.url, session=session)
+                            document = source_service.ingest_url(
+                                candidate.url,
+                                session=session,
+                                extract_video=False,
+                            )
                         except Exception as exc:
                             search_failed += 1
                             if leads_added < lead_limit:
@@ -348,6 +394,31 @@ def process_run(run_id: int) -> ResearchRun:
                 verdict.summary,
                 {"verdict_key": verdict.key, "tone": verdict.tone},
             )
+        return run
+    except VideoContentUnavailable as exc:
+        run.refresh_from_db()
+        run.status = ResearchRun.Status.NEEDS_INPUT
+        run.current_stage = "视频内容未读取，等待上传材料"
+        run.blocking_issue = exc.to_dict()
+        run.error_message = exc.message
+        run.finished_at = timezone.now()
+        run.save(
+            update_fields=[
+                "status",
+                "current_stage",
+                "blocking_issue",
+                "error_message",
+                "finished_at",
+            ]
+        )
+        attempts = "；".join(exc.attempts[:6])
+        emit_event(
+            run,
+            ResearchEvent.EventType.WARNING,
+            "未读取到视频内容，已停止分析",
+            f"{exc.message} {attempts}。未执行后续搜索、模型判决或报告生成，请上传视频、音频或字幕文字稿。"[:1200],
+            {"code": exc.code, "attempts": exc.attempts},
+        )
         return run
     except Exception as exc:
         logger.exception("Research run %s failed", run_id)
