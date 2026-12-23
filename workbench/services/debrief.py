@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from workbench.models import Debrief, PracticeRecord, ShareLink
 
-from .ai import AIResponseError, AIServiceUnavailable, chat_json
+from .ai import AIResponseError, AIServiceUnavailable, accumulate_ai_usage, chat_json
 
 
 SYSTEM_PROMPT = """你是 O-Caml 的实践复盘员。你只能根据给出的原判决、最低路径和用户实际结果复盘，不能编造外部反馈。
@@ -78,6 +78,7 @@ def build_debrief(practice: PracticeRecord) -> Debrief:
             max_tokens=1600,
         )
         data = result.data
+        accumulate_ai_usage(run, result)
     except (AIServiceUnavailable, AIResponseError):
         data = _fallback_debrief(practice)
 
@@ -106,6 +107,8 @@ def freeze_report_snapshot(run) -> dict:
         "input_text": run.project.input_text,
         "mode": run.get_mode_display(),
         "depth": run.get_depth_display(),
+        "search_plan": run.search_plan,
+        "search_stats": run.search_stats,
         "verdict": {
             "key": verdict.key if verdict else "insufficient",
             "headline": verdict.headline if verdict else "证据不足",
@@ -144,6 +147,7 @@ def freeze_report_snapshot(run) -> dict:
                 "tier": item.tier,
                 "excerpt": item.excerpt,
                 "locator": item.locator,
+                "is_lead": item.source_type == "search_snippet",
             }
             for item in run.evidence_items.all()
         ],

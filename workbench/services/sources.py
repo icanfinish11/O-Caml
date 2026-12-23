@@ -181,6 +181,58 @@ def _github_repo(url: str, session: requests.Session) -> SourceDocument:
             "pushed_at": repo_data.get("pushed_at"),
             "archived": bool(repo_data.get("archived")),
             "default_branch": repo_data.get("default_branch"),
+            "description": repo_data.get("description") or "",
+        },
+    )
+
+
+def _github_issue(url: str, session: requests.Session) -> SourceDocument:
+    parsed = urlparse(url)
+    parts = [part for part in parsed.path.split("/") if part]
+    if len(parts) < 4 or parts[2] != "issues" or not parts[3].isdigit():
+        raise SourceError("GitHub issue 链接格式不正确。")
+    owner, repo, number = parts[0], parts[1], parts[3]
+    api = f"https://api.github.com/repos/{owner}/{repo}/issues/{number}"
+    headers = _github_headers()
+    issue = _request(session, api, headers=headers).json()
+    comments_text = ""
+    try:
+        comments = _request(
+            session,
+            f"{api}/comments",
+            headers=headers,
+            params={"per_page": 5},
+        ).json()
+        lines = [
+            f"{item.get('user', {}).get('login', '用户')}：{_clean_text(item.get('body', ''), 260)}"
+            for item in comments[:5]
+        ]
+        comments_text = " | ".join(lines)
+    except Exception:
+        comments_text = ""
+    excerpt = (
+        f"GitHub Issue {owner}/{repo}#{number}：{issue.get('title') or '无标题'}。"
+        f" 状态：{issue.get('state') or '未知'}；创建：{issue.get('created_at') or '未知'}；"
+        f" 更新：{issue.get('updated_at') or '未知'}；评论：{issue.get('comments', 0)}。"
+        f" 正文摘录：{_clean_text(issue.get('body') or '', 1800)}"
+        f" 评论摘录：{comments_text or '无'}"
+    )
+    return SourceDocument(
+        title=f"{owner}/{repo}#{number} · {issue.get('title') or 'Issue'}",
+        url=issue.get("html_url") or url,
+        source_type="github_issue",
+        publisher="GitHub Issue",
+        tier=2,
+        excerpt=_clean_text(excerpt, 3600),
+        locator=f"issue={owner}/{repo}#{number}",
+        independence_key=f"github-issue:{owner.lower()}/{repo.lower()}#{number}",
+        is_direct=True,
+        metadata={
+            "owner": owner,
+            "repo": repo,
+            "number": int(number),
+            "state": issue.get("state"),
+            "comments": issue.get("comments", 0),
         },
     )
 
@@ -362,18 +414,59 @@ def _article(url: str, session: requests.Session) -> SourceDocument:
     if len(body_text) < 160:
         raise SourceError("网页正文过短，无法作为研究材料。")
     final_url = response.url or url
-    host = urlparse(final_url).hostname or "web"
+    host = (urlparse(final_url).hostname or "web").lower()
+    normalized_host = host.removeprefix("www.")
+    official = (
+        normalized_host in {
+            "docs.djangoproject.com",
+            "docs.python.org",
+            "developer.mozilla.org",
+            "docs.github.com",
+            "docs.docker.com",
+            "docs.aws.amazon.com",
+            "docs.oracle.com",
+            "docs.nvidia.com",
+            "docs.unity3d.com",
+            "docs.blender.org",
+            "docs.flutter.dev",
+            "docs.pytorch.org",
+            "help.aliyun.com",
+            "docs.aliyun.com",
+            "cloud.google.com",
+            "platform.openai.com",
+            "docs.anthropic.com",
+            "api-docs.deepseek.com",
+            "developers.google.com",
+            "developer.apple.com",
+            "learn.microsoft.com",
+        }
+        or normalized_host.endswith((".gov", ".edu"))
+    )
+    community = normalized_host in {
+        "reddit.com",
+        "news.ycombinator.com",
+        "stackoverflow.com",
+        "v2ex.com",
+        "zhihu.com",
+        "medium.com",
+        "dev.to",
+    } or normalized_host.endswith(".reddit.com")
+    source_type = "official_docs" if official else "forum" if community else "article"
     return SourceDocument(
         title=title or host,
         url=final_url,
-        source_type="article",
-        publisher=host.removeprefix("www."),
-        tier=3,
+        source_type=source_type,
+        publisher=normalized_host,
+        tier=1 if official else 3,
         excerpt=_clean_text(body_text, 3600),
         locator="body-text",
-        independence_key=f"web:{host.removeprefix('www.').lower()}",
-        is_direct=False,
-        metadata={"status_code": response.status_code, "content_type": content_type},
+        independence_key=f"web:{normalized_host}",
+        is_direct=official,
+        metadata={
+            "status_code": response.status_code,
+            "content_type": content_type,
+            "evidence_scope": "specification" if official else "experience_or_secondary",
+        },
     )
 
 
@@ -382,6 +475,9 @@ def ingest_url(url: str, session: requests.Session | None = None) -> SourceDocum
     assert_public_url(url)
     host = (urlparse(url).hostname or "").lower()
     if host == "github.com" or host.endswith(".github.com"):
+        path_parts = [part for part in urlparse(url).path.split("/") if part]
+        if len(path_parts) >= 4 and path_parts[2] == "issues" and path_parts[3].isdigit():
+            return _github_issue(url, session)
         return _github_repo(url, session)
     if "bilibili.com" in host or host == "b23.tv":
         return _bilibili_video(url, session)

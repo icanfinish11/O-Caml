@@ -149,6 +149,8 @@ class ResearchRun(models.Model):
     completion_tokens = models.PositiveIntegerField(default=0)
     model_used = models.CharField(max_length=80, blank=True)
     constraints_snapshot = models.JSONField(default=dict, blank=True)
+    search_plan = models.JSONField(default=list, blank=True)
+    search_stats = models.JSONField(default=dict, blank=True)
     error_message = models.TextField(blank=True)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
@@ -168,6 +170,14 @@ class ResearchRun(models.Model):
     @property
     def evidence_count(self) -> int:
         return self.evidence_items.count()
+
+    @property
+    def verified_evidence_count(self) -> int:
+        return self.evidence_items.exclude(source_type="search_snippet").count()
+
+    @property
+    def lead_count(self) -> int:
+        return self.evidence_items.filter(source_type="search_snippet").count()
 
     def get_absolute_url(self) -> str:
         return reverse("workbench:run_live", args=[self.pk])

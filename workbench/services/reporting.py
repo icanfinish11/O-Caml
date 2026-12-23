@@ -7,7 +7,7 @@ from typing import Any
 
 from workbench.models import Evidence, MinimumPath, Project, ResearchRun, UserProfile, Verdict
 
-from .ai import AIResponseError, AIServiceUnavailable, chat_json
+from .ai import AIResponseError, AIServiceUnavailable, accumulate_ai_usage, chat_json
 
 
 SYSTEM_PROMPT = """你是 O-Caml 的证据分析员。你必须遵守以下规则：
@@ -17,6 +17,7 @@ SYSTEM_PROMPT = """你是 O-Caml 的证据分析员。你必须遵守以下规�
 4. 语气像一位有经验的负责人：客观、直接、克制、有裁决力，不使用套话。
 5. 证据不足时明确说明不足；但判决键最终仍由程序门槛裁决。
 6. 每个关键判断必须引用提供的证据 ID；没有证据就标记 unknown。
+   T4 或标记为 UNVERIFIED_SEARCH_LEAD 的搜索摘要只能用于提出待核实问题，绝不能支撑或反驳结论。
 7. 最低路径必须便宜、能产生真实产物，并包含停止条件与 if-then 计划。
 8. 输出一个合法 JSON 对象，不输出 Markdown、注释或多余文字。"""
 
@@ -27,28 +28,32 @@ class EvidenceGate:
     total: int
     independent_groups: int
     hard_or_firsthand_count: int
+    lead_count: int
     note: str
 
 
 def evaluate_evidence_gate(run: ResearchRun) -> EvidenceGate:
     evidence = list(run.evidence_items.all())
-    groups = {item.independence_key for item in evidence if item.independence_key}
-    hard = [item for item in evidence if item.tier <= 2]
-    passed = len(evidence) >= 2 and len(groups) >= 2 and len(hard) >= 1
+    leads = [item for item in evidence if item.source_type == "search_snippet"]
+    verified = [item for item in evidence if item.source_type != "search_snippet"]
+    groups = {item.independence_key for item in verified if item.independence_key}
+    hard = [item for item in verified if item.tier <= 2]
+    passed = len(verified) >= 2 and len(groups) >= 2 and len(hard) >= 1
+    lead_note = f"另有 {len(leads)} 条未核实搜索线索，不计入证据门槛。" if leads else ""
     if passed:
-        note = f"共 {len(evidence)} 条证据，来自 {len(groups)} 个独立组，含 {len(hard)} 条 T1/T2 证据。"
-    elif not evidence:
-        note = "没有取得可核验来源，无法对可行性或价值下判决。"
+        note = f"共 {len(verified)} 条已核实证据，来自 {len(groups)} 个独立组，含 {len(hard)} 条 T1/T2 证据。{lead_note}"
+    elif not verified:
+        note = f"没有取得可核验正文来源，无法对可行性或价值下判决。{lead_note}"
     else:
         gaps = []
-        if len(evidence) < 2:
+        if len(verified) < 2:
             gaps.append("独立证据少于 2 条")
         if len(groups) < 2:
             gaps.append("来源独立性不足")
         if len(hard) < 1:
             gaps.append("缺少 T1/T2 硬证据或可核验一手实践")
-        note = f"共 {len(evidence)} 条证据、{len(groups)} 个独立组；未达门槛：{'；'.join(gaps)}。"
-    return EvidenceGate(passed, len(evidence), len(groups), len(hard), note)
+        note = f"共 {len(verified)} 条已核实证据、{len(groups)} 个独立组；未达门槛：{'；'.join(gaps)}。{lead_note}"
+    return EvidenceGate(passed, len(verified), len(groups), len(hard), len(leads), note)
 
 
 def _profile_summary(profile: UserProfile, constraints: dict) -> str:
@@ -73,9 +78,14 @@ def _profile_summary(profile: UserProfile, constraints: dict) -> str:
 def build_evidence_context(evidence: list[Evidence]) -> str:
     blocks = []
     for index, item in enumerate(evidence, start=1):
+        verification = (
+            "UNVERIFIED_SEARCH_LEAD（只是线索，不是事实依据）"
+            if item.source_type == "search_snippet"
+            else "VERIFIED_SOURCE"
+        )
         blocks.append(
             f"[E{index}] {item.title}\n"
-            f"type={item.source_type}; tier=T{item.tier}; publisher={item.publisher}; url={item.url}\n"
+            f"type={item.source_type}; tier=T{item.tier}; publisher={item.publisher}; url={item.url}; verification={verification}\n"
             f"excerpt: {item.excerpt[:1500]}"
         )
     return "\n\n".join(blocks) or "（没有取得外部证据）"
@@ -101,10 +111,15 @@ def _list_of_strings(value: Any, limit: int = 8) -> list[str]:
 def _fallback_report(run: ResearchRun, gate: EvidenceGate) -> dict:
     evidence = list(run.evidence_items.all())
     titles = "、".join(item.title for item in evidence[:3])
-    if evidence:
+    if gate.total > 0:
         summary = (
-            f"系统读取了 {len(evidence)} 条材料（{titles or '未命名来源'}），但模型总结服务暂不可用。"
+            f"系统读取了 {gate.total} 条正文材料（{titles or '未命名来源'}），但模型总结服务暂不可用。"
             "为避免把摘录误写成结论，目前只能保留材料与关键缺口，不自动给出可行性判决。"
+        )
+    elif gate.lead_count > 0:
+        summary = (
+            f"搜索找到了 {gate.lead_count} 条线索，但未能打开足够的原始正文，无法把它们当作证据。"
+            "这些线索只用于提出待核实问题，不参与判决。"
         )
     else:
         summary = (
@@ -131,7 +146,11 @@ def _fallback_report(run: ResearchRun, gate: EvidenceGate) -> dict:
             "headline": "证据不足，暂不能判决",
             "summary": summary,
             "conditions": ["补齐至少两类相互独立的来源，其中至少一类应为 T1/T2 证据。"],
-            "confidence_note": "自动总结不可用，已采用保守规则。" if evidence else "零外部证据，按硬门槛直接判为证据不足。",
+            "confidence_note": (
+                "自动总结不可用，已采用保守规则。"
+                if gate.total > 0 or gate.lead_count > 0
+                else "零外部证据，按硬门槛直接判为证据不足。"
+            ),
             "is_fragile": True,
         },
         "minimum_path": {
@@ -232,18 +251,7 @@ stop_conditions 最多 4 条、questions 最多 3 条、if_then 最多 3 条。�
             max_tokens=7000,
         )
         data = result.data
-        run.prompt_tokens += result.prompt_tokens
-        run.completion_tokens += result.completion_tokens
-        run.model_used = result.model
-        run.actual_cost += ApiUsageCost.latest_for_run(run)
-        run.save(
-            update_fields=[
-                "prompt_tokens",
-                "completion_tokens",
-                "model_used",
-                "actual_cost",
-            ]
-        )
+        accumulate_ai_usage(run, result)
     except (AIServiceUnavailable, AIResponseError):
         data = _fallback_report(run, gate)
 
@@ -253,18 +261,13 @@ stop_conditions 最多 4 条、questions 最多 3 条、if_then 最多 3 条。�
         verdict["headline"] = "证据不足，暂不能判决"
         verdict["is_fragile"] = True
     return data
-
-
-class ApiUsageCost:
-    @staticmethod
-    def latest_for_run(run: ResearchRun) -> Decimal:
-        latest = run.api_usages.order_by("-created_at").first()
-        return latest.estimated_cost if latest else Decimal("0")
-
-
 def persist_report(run: ResearchRun, data: dict) -> Verdict:
     evidence = list(run.evidence_items.all())
-    evidence_map = {f"E{index}": item for index, item in enumerate(evidence, start=1)}
+    evidence_map = {
+        f"E{index}": item
+        for index, item in enumerate(evidence, start=1)
+        if item.source_type != "search_snippet"
+    }
     run.claims.all().delete()
     for order, raw in enumerate(data.get("claims") or [], start=1):
         if not isinstance(raw, dict) or not str(raw.get("text") or "").strip():

@@ -4,7 +4,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -20,8 +20,18 @@ from workbench.models import (
     Verdict,
 )
 from workbench.services.ai import AIJSONResult, AIServiceUnavailable
+from workbench.services.query_planning import plan_ai_search_queries
 from workbench.services.reporting import evaluate_evidence_gate, persist_report, synthesize_report
 from workbench.services.research import process_run
+from workbench.services.search import (
+    SearchCandidate,
+    SearchDiscovery,
+    _matches_topic,
+    _relevance_terms,
+    _github_keywords,
+    build_search_queries,
+    clean_topic,
+)
 from workbench.services.sources import SourceDocument, SourceError, assert_public_url, extract_urls
 
 
@@ -121,6 +131,74 @@ class EvidenceAndReportTests(TestCase):
         add_evidence(run, tier=1, key="github:repo", title="仓库")
         self.assertTrue(evaluate_evidence_gate(run).passed)
 
+    def test_search_snippets_are_leads_and_do_not_count_toward_gate(self):
+        run = make_run(self.user)
+        add_evidence(run, tier=1, key="github:repo", title="仓库")
+        Evidence.objects.create(
+            run=run,
+            title="线索",
+            url="https://example.com/lead",
+            source_type="search_snippet",
+            tier=4,
+            publisher="example.com",
+            excerpt="搜索摘要",
+            locator="ddgs",
+            independence_key="lead:one",
+        )
+        gate = evaluate_evidence_gate(run)
+        self.assertFalse(gate.passed)
+        self.assertEqual(gate.total, 1)
+        self.assertEqual(gate.lead_count, 1)
+
+    def test_query_plan_covers_practice_failure_and_official_sources(self):
+        queries = build_search_queries(
+            "做一个 AI 视频工具",
+            Project.Category.AI_APPLICATION,
+            "standard",
+            ["示例作品"],
+            ["AI video generation failure limitations"],
+        )
+        joined = " ".join(queries)
+        self.assertIn("失败", joined)
+        self.assertIn("官方文档", joined)
+        self.assertTrue(any("示例作品" in query for query in queries))
+        self.assertIn("AI video generation failure limitations", queries)
+
+    def test_topic_cleaning_uses_the_first_meaningful_clause(self):
+        topic = clean_topic("我想做一个面向独立开发者的 AI 竞品分析工具，帮助收集公开案例并定位风险")
+        self.assertEqual(topic, "面向独立开发者的 AI 竞品分析工具")
+
+    def test_github_issue_relevance_rejects_generic_ai_match(self):
+        terms = _relevance_terms("AI 竞品分析工具")
+        self.assertTrue(_matches_topic("竞品分析工具在真实项目里的限制", terms))
+        self.assertFalse(_matches_topic("AI 开源趋势日报", terms))
+
+    def test_github_query_keeps_only_core_english_keywords(self):
+        self.assertEqual(
+            _github_keywords("AI competitor analysis tool indie developers public case studies tech stack"),
+            "competitor analysis",
+        )
+
+    @patch("workbench.services.search._ddgs_search", return_value=[])
+    @patch("workbench.services.search._bing_rss_search")
+    def test_bing_rss_takes_over_when_ddgs_is_rate_limited(self, bing, ddgs):
+        from workbench.services.search import discover_search_candidates
+
+        bing.return_value = [
+            SearchCandidate(
+                "https://example.com/case",
+                "真实实践案例",
+                "失败与成本复盘",
+                "bing_rss",
+                "test",
+                0,
+            )
+        ]
+        result = discover_search_candidates("制作原创动画短片", Project.Category.DIGITAL_CONTENT, "fast")
+        self.assertEqual(result.stats["providers"].get("ddgs"), 0)
+        self.assertGreaterEqual(result.stats["providers"].get("bing_rss"), 1)
+        self.assertEqual(result.candidates[0].provider, "bing_rss")
+
     @patch("workbench.services.reporting.chat_json")
     def test_ai_report_is_persisted_with_evidence_links(self, chat_json):
         run = make_run(self.user)
@@ -202,13 +280,45 @@ class EvidenceAndReportTests(TestCase):
         self.assertEqual(run.model_used, "规则引擎")
 
 
+class QueryPlanningTests(TestCase):
+    def setUp(self):
+        self.user = make_user()
+
+    @patch("workbench.services.query_planning.chat_json")
+    def test_ai_query_plan_is_short_deduplicated_and_accounted(self, chat_json):
+        run = make_run(self.user)
+        chat_json.return_value = AIJSONResult(
+            data={"queries": ["AI animation failure cost", "AI animation failure cost", "official animation docs", "github open source animation"]},
+            model="deepseek-flash",
+            prompt_tokens=80,
+            completion_tokens=30,
+            latency_ms=200,
+            estimated_cost=Decimal("0.001"),
+        )
+        queries = plan_ai_search_queries(
+            input_text="制作原创动画短片",
+            category=Project.Category.DIGITAL_CONTENT,
+            depth="fast",
+            seed_titles=[],
+            run=run,
+        )
+        self.assertEqual(queries, ["AI animation failure cost", "official animation docs"])
+        run.refresh_from_db()
+        self.assertEqual(run.prompt_tokens, 80)
+        self.assertEqual(run.completion_tokens, 30)
+        self.assertEqual(run.actual_cost, Decimal("0.001"))
+
+
+@override_settings(DEEPSEEK_API_KEY="")
 class PipelineTests(TestCase):
     def setUp(self):
         self.user = make_user()
 
     @patch("workbench.services.reporting.chat_json", side_effect=AIServiceUnavailable("offline"))
+    @patch("workbench.services.research.discover_search_candidates")
     @patch("workbench.services.sources.ingest_url")
-    def test_worker_processes_sources_and_falls_back_honestly(self, ingest_url, chat_json):
+    def test_worker_processes_sources_and_falls_back_honestly(self, ingest_url, discover, chat_json):
+        discover.return_value = SearchDiscovery([], [], {"providers": {}, "raw_candidates": 0, "selected_candidates": 0})
         run = make_run(self.user, urls=["https://github.com/example/demo", "https://example.com/article"])
         ingest_url.side_effect = [
             SourceDocument(
@@ -246,11 +356,18 @@ class PipelineTests(TestCase):
         self.assertTrue(result.verdict.summary)
 
     @patch("workbench.services.reporting.chat_json", side_effect=AIServiceUnavailable("offline"))
+    @patch("workbench.services.research.discover_search_candidates")
     @patch("workbench.services.sources.ingest_url")
-    @patch("workbench.services.research.discover_project_urls")
-    def test_software_idea_without_links_uses_github_discovery(self, discover, ingest_url, chat_json):
+    def test_software_idea_without_links_uses_discovered_sources(self, ingest_url, discover, chat_json):
         run = make_run(self.user, urls=[])
-        discover.return_value = (["https://github.com/a/one", "https://github.com/b/two"], "")
+        discover.return_value = SearchDiscovery(
+            ["tool 开源 GitHub", "tool 失败 复盘"],
+            [
+                SearchCandidate("https://github.com/a/one", "a/one", "repo one", "github_repo", "tool 开源 GitHub", 0),
+                SearchCandidate("https://github.com/b/two", "b/two", "repo two", "github_repo", "tool 开源 GitHub", 1),
+            ],
+            {"providers": {"github_repo": 2}, "raw_candidates": 2, "selected_candidates": 2},
+        )
         ingest_url.side_effect = [
             SourceDocument("a/one", "https://github.com/a/one", "github", "GitHub", 1, "repo one", "r1", "github:a/one", True, {}),
             SourceDocument("b/two", "https://github.com/b/two", "github", "GitHub", 1, "repo two", "r2", "github:b/two", True, {}),
@@ -259,7 +376,31 @@ class PipelineTests(TestCase):
         result.refresh_from_db()
         self.assertEqual(result.status, ResearchRun.Status.COMPLETED)
         self.assertEqual(result.evidence_items.count(), 2)
-        self.assertTrue(result.events.filter(title__contains="自动发现 2 个").exists())
+        self.assertEqual(len(result.search_plan), 2)
+        self.assertEqual(result.search_stats["supplement_added"], 2)
+        self.assertTrue(result.events.filter(title__contains="发现 2 个补充候选").exists())
+
+    @patch("workbench.services.reporting.chat_json", side_effect=AIServiceUnavailable("offline"))
+    @patch("workbench.services.research.discover_search_candidates")
+    @patch("workbench.services.sources.ingest_url")
+    def test_failed_supplement_becomes_unverified_lead_only(self, ingest_url, discover, chat_json):
+        run = make_run(self.user, urls=["https://example.com/direct"])
+        discover.return_value = SearchDiscovery(
+            ["topic 失败 复盘"],
+            [SearchCandidate("https://example.com/blocked", "被拦截页面", "看起来相关的摘要", "ddgs", "topic 失败 复盘", 0)],
+            {"providers": {"ddgs": 1}, "raw_candidates": 1, "selected_candidates": 1},
+        )
+        ingest_url.side_effect = [
+            SourceDocument("直接来源", "https://example.com/direct", "article", "example.com", 3, "正文", "body", "web:example.com", False, {}),
+            SourceError("403 Forbidden"),
+        ]
+        result = process_run(run.pk)
+        result.refresh_from_db()
+        lead = result.evidence_items.get(source_type="search_snippet")
+        self.assertEqual(lead.tier, 4)
+        self.assertTrue(lead.metadata["needs_verification"])
+        self.assertEqual(result.verdict.key, Verdict.Key.INSUFFICIENT)
+        self.assertEqual(result.search_stats["leads_added"], 1)
 
 
 class AccessAndSharingTests(TestCase):
@@ -272,8 +413,22 @@ class AccessAndSharingTests(TestCase):
         run = make_run(self.owner)
         run.status = ResearchRun.Status.COMPLETED
         run.progress = 100
+        run.search_plan = ["测试查询 失败 复盘"]
+        run.search_stats = {"supplement_added": 1, "leads_added": 1}
         run.finished_at = timezone.now()
-        run.save(update_fields=["status", "progress", "finished_at"])
+        run.save(update_fields=["status", "progress", "finished_at", "search_plan", "search_stats"])
+        Evidence.objects.create(
+            run=run,
+            title="线索：未能打开的页面",
+            url="https://example.com/lead",
+            source_type="search_snippet",
+            tier=4,
+            publisher="example.com",
+            excerpt="搜索摘要，未核实。",
+            locator="ddgs rank=1",
+            independence_key="lead:test",
+            metadata={"needs_verification": True},
+        )
         Verdict.objects.create(
             run=run,
             key=Verdict.Key.VALIDATE_FIRST,
@@ -382,8 +537,22 @@ class PageSmokeTests(TestCase):
 
         run.status = ResearchRun.Status.COMPLETED
         run.progress = 100
+        run.search_plan = ["测试查询 失败 复盘"]
+        run.search_stats = {"supplement_added": 1, "leads_added": 1}
         run.finished_at = timezone.now()
-        run.save(update_fields=["status", "progress", "finished_at"])
+        run.save(update_fields=["status", "progress", "finished_at", "search_plan", "search_stats"])
+        Evidence.objects.create(
+            run=run,
+            title="线索：未能打开的页面",
+            url="https://example.com/lead",
+            source_type="search_snippet",
+            tier=4,
+            publisher="example.com",
+            excerpt="搜索摘要，未核实。",
+            locator="ddgs rank=1",
+            independence_key="lead:page-test",
+            metadata={"needs_verification": True},
+        )
         Verdict.objects.create(
             run=run,
             key=Verdict.Key.INSUFFICIENT,
@@ -410,3 +579,5 @@ class PageSmokeTests(TestCase):
         report = self.client.get(reverse("workbench:project_detail", args=[run.project.pk]))
         self.assertEqual(report.status_code, 200)
         self.assertContains(report, "证据不足，暂不能判决")
+        self.assertContains(report, "检索查询")
+        self.assertContains(report, "未核实线索")

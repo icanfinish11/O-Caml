@@ -8,14 +8,22 @@ certifi==2026.11.20
     # via requests
 charset-normalizer==3.5.3
     # via requests
+click==8.5.1
+    # via ddgs
+ddgs==9.16.1
+    # via o-caml
 django==5.2.20
     # via o-caml
 gunicorn==23.0.0
     # via o-caml
 idna==3.22
     # via requests
+lxml==6.2.1
+    # via ddgs
 packaging==26.4
     # via gunicorn
+primp==2.0.2
+    # via ddgs
 python-dotenv==1.2.4
     # via o-caml
 requests==2.34.2

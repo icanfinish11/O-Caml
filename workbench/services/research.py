@@ -1,15 +1,22 @@
 from __future__ import annotations
 
 import logging
+from hashlib import sha256
+from urllib.parse import urlparse
+
+import requests
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
 from workbench.models import Evidence, Project, ResearchEvent, ResearchRun
 
+from . import sources as source_service
+from .ai import AIResponseError, AIServiceUnavailable
+from .query_planning import plan_ai_search_queries
 from .reporting import evaluate_evidence_gate, persist_report, synthesize_report
-from .search import discover_project_urls
-from .sources import SourceDocument, fetch_source_documents
+from .search import SearchCandidate, discover_search_candidates
+from .sources import SourceDocument
 
 
 logger = logging.getLogger(__name__)
@@ -34,7 +41,33 @@ def emit_event(
 
 
 def depth_source_goal(depth: str) -> int:
-    return {"fast": 2, "standard": 4, "deep": 6}.get(depth, 4)
+    return {"fast": 3, "standard": 5, "deep": 8}.get(depth, 5)
+
+
+def _create_search_lead(run: ResearchRun, candidate: SearchCandidate) -> Evidence:
+    snippet = candidate.snippet.strip() or candidate.title
+    excerpt = f"搜索摘要（未核实，不得作为事实依据）：{snippet}"
+    fingerprint = sha256(f"{candidate.url}\n{snippet}".encode("utf-8")).hexdigest()
+    return Evidence.objects.create(
+        run=run,
+        title=f"线索：{candidate.title}",
+        url=candidate.url,
+        source_type="search_snippet",
+        tier=4,
+        stance=Evidence.Stance.NEUTRAL,
+        excerpt=excerpt[:1400],
+        locator=f"{candidate.provider} rank={candidate.rank + 1}",
+        publisher=(urlparse(candidate.url).hostname or "web").removeprefix("www."),
+        content_hash=fingerprint,
+        is_direct=False,
+        independence_key=f"lead:{candidate.url}",
+        metadata={
+            "needs_verification": True,
+            "provider": candidate.provider,
+            "query": candidate.query,
+            "rank": candidate.rank + 1,
+        },
+    )
 
 
 def _cancelled(run: ResearchRun) -> bool:
@@ -72,34 +105,13 @@ def process_run(run_id: int) -> ResearchRun:
             _finish_cancelled(run)
             return run
 
-        urls = list(run.project.input_urls or [])
-        if not urls:
-            discovered, discover_note = discover_project_urls(
-                run.project.input_text,
-                run.project.category,
-                run.depth,
-            )
-            if discovered:
-                urls = discovered
-                run.project.input_urls = discovered
-                run.project.save(update_fields=["input_urls"])
-                emit_event(
-                    run,
-                    ResearchEvent.EventType.PLAN,
-                    f"自动发现 {len(discovered)} 个公开仓库候选",
-                    "这些仓库只算案例与实现样本，不直接证明需求、销量或成功概率。",
-                )
-            elif discover_note:
-                emit_event(
-                    run,
-                    ResearchEvent.EventType.SYSTEM,
-                    "自动发现未取得候选",
-                    discover_note + "；系统不会用模型记忆补齐案例。",
-                )
+        direct_urls = list(run.project.input_urls or [])
         documents: list[SourceDocument] = []
-        if urls:
-            run.current_stage = "读取并核验来源"
-            run.progress = 18
+        max_sources = max(1, settings.RESEARCH_MAX_SOURCES)
+        direct_urls_limited = direct_urls[:max_sources]
+        if direct_urls_limited:
+            run.current_stage = "读取你提供的来源"
+            run.progress = 16
             run.save(update_fields=["current_stage", "progress"])
 
             def handle_progress(index: int, url: str, document: SourceDocument | None, error: str) -> None:
@@ -121,18 +133,164 @@ def process_run(run_id: int) -> ResearchRun:
                         f"{url}：{error[:300]}",
                         {"url": url},
                     )
-                progress = min(52, 18 + int(index / max(1, len(urls[: settings.RESEARCH_MAX_SOURCES])) * 34))
+                progress = min(38, 16 + int(index / max(1, len(direct_urls_limited)) * 22))
                 run.progress = progress
-                run.current_stage = f"已处理 {index}/{min(len(urls), settings.RESEARCH_MAX_SOURCES)} 个来源"
+                run.current_stage = f"已处理 {index}/{len(direct_urls_limited)} 个指定来源"
                 run.save(update_fields=["progress", "current_stage"])
 
-            documents = fetch_source_documents(urls, on_progress=handle_progress)
-        else:
+            documents = source_service.fetch_source_documents(
+                direct_urls_limited,
+                max_sources=max_sources,
+                on_progress=handle_progress,
+            )
+
+        if _cancelled(run):
+            _finish_cancelled(run)
+            return run
+
+        remaining_capacity = max(0, max_sources - len(documents))
+        if remaining_capacity > 0:
+            run.current_stage = "扩展检索相关案例与反证"
+            run.progress = max(run.progress, 43)
+            run.save(update_fields=["current_stage", "progress"])
+            seed_titles = [document.title for document in documents[:3]]
+            extra_queries: list[str] = []
+            if settings.DEEPSEEK_API_KEY:
+                try:
+                    extra_queries = plan_ai_search_queries(
+                        input_text=run.project.input_text,
+                        category=run.project.category,
+                        depth=run.depth,
+                        seed_titles=seed_titles,
+                        run=run,
+                    )
+                except (AIServiceUnavailable, AIResponseError):
+                    emit_event(
+                        run,
+                        ResearchEvent.EventType.SYSTEM,
+                        "查询规划降级为规则模板",
+                        "模型暂时不可用；继续使用本地查询扩展，不影响取证与证据门槛。",
+                    )
+                if extra_queries:
+                    emit_event(
+                        run,
+                        ResearchEvent.EventType.PLAN,
+                        f"模型补充 {len(extra_queries)} 条跨语言检索",
+                        "这些只是查询词，不是事实或结论；所有命中结果仍要打开正文核验。",
+                    )
+            discovery = discover_search_candidates(
+                run.project.input_text,
+                run.project.category,
+                run.depth,
+                seed_titles=seed_titles,
+                existing_urls=direct_urls,
+                extra_queries=extra_queries,
+            )
+            run.search_plan = discovery.queries
+            run.search_stats = dict(discovery.stats or {})
+            run.save(update_fields=["search_plan", "search_stats"])
+            if discovery.queries:
+                emit_event(
+                    run,
+                    ResearchEvent.EventType.PLAN,
+                    f"生成 {len(discovery.queries)} 条扩展检索",
+                    "覆盖常规资料、官方文档、失败复盘与实践评测；搜索只负责发现候选，正文另行核验。",
+                    {"queries": discovery.queries},
+                )
+            else:
+                emit_event(
+                    run,
+                    ResearchEvent.EventType.SYSTEM,
+                    "输入中没有足够的检索词",
+                    "无法扩展检索；系统不会用模型记忆伪造案例。",
+                )
+            if discovery.candidates:
+                emit_event(
+                    run,
+                    ResearchEvent.EventType.PLAN,
+                    f"发现 {len(discovery.candidates)} 个补充候选",
+                    "候选来自通用搜索、官方文档与 GitHub；打开正文后才进入证据池。",
+                )
+                lead_limit = {"fast": 2, "standard": 4, "deep": 6}.get(run.depth, 4)
+                supplement_added = 0
+                leads_added = 0
+                search_failed = 0
+                session = requests.Session()
+                try:
+                    for candidate_index, candidate in enumerate(discovery.candidates, start=1):
+                        if supplement_added >= remaining_capacity:
+                            break
+                        if _cancelled(run):
+                            _finish_cancelled(run)
+                            return run
+                        try:
+                            document = source_service.ingest_url(candidate.url, session=session)
+                        except Exception as exc:
+                            search_failed += 1
+                            if leads_added < lead_limit:
+                                _create_search_lead(run, candidate)
+                                leads_added += 1
+                                emit_event(
+                                    run,
+                                    ResearchEvent.EventType.WARNING,
+                                    f"仅取得未核实线索：{candidate.title}",
+                                    f"{candidate.provider} · 原页读取失败：{str(exc)[:180]}。该线索不计入判决门槛。",
+                                    {"url": candidate.url, "provider": candidate.provider},
+                                )
+                        else:
+                            document.metadata = {
+                                **(document.metadata or {}),
+                                "discovered_by": candidate.provider,
+                                "search_query": candidate.query,
+                                "search_rank": candidate.rank + 1,
+                            }
+                            Evidence.objects.create(run=run, **document.as_evidence_kwargs())
+                            documents.append(document)
+                            supplement_added += 1
+                            emit_event(
+                                run,
+                                ResearchEvent.EventType.EVIDENCE,
+                                f"补充 T{document.tier} 来源：{document.title}",
+                                f"{document.publisher} · 由 {candidate.provider} 发现并已打开正文",
+                                {
+                                    "url": document.url,
+                                    "source_type": document.source_type,
+                                    "tier": document.tier,
+                                    "provider": candidate.provider,
+                                },
+                            )
+                        denominator = max(1, min(len(discovery.candidates), remaining_capacity + lead_limit))
+                        run.progress = min(60, 45 + int(min(candidate_index, denominator) / denominator * 15))
+                        run.current_stage = (
+                            f"补充来源 {supplement_added}/{remaining_capacity} · 未核实线索 {leads_added}"
+                        )
+                        run.save(update_fields=["progress", "current_stage"])
+                finally:
+                    session.close()
+                stats = dict(run.search_stats or {})
+                stats.update(
+                    {
+                        "supplement_added": supplement_added,
+                        "leads_added": leads_added,
+                        "search_failed": search_failed,
+                    }
+                )
+                run.search_stats = stats
+                run.save(update_fields=["search_stats", "progress", "current_stage"])
+            else:
+                emit_event(
+                    run,
+                    ResearchEvent.EventType.SYSTEM,
+                    "扩展检索未返回候选",
+                    "系统不会用模型记忆补齐案例，将按已取得的正文证据判断是否达到门槛。",
+                )
+
+        if not direct_urls and not any(item.source_type != "search_snippet" for item in run.evidence_items.all()):
             emit_event(
                 run,
                 ResearchEvent.EventType.WARNING,
-                "没有可读取的链接",
-                "输入中没有公开链接；当前免密钥自动发现仅覆盖软件/AI 应用的 GitHub 仓库。系统不会用模型记忆伪造案例，将按证据不足处理。",
+                "没有取得可核验正文",
+                "系统已尝试自动检索；只有搜索摘要时仍不能给出明确判决。",
             )
 
         if _cancelled(run):

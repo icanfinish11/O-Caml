@@ -107,6 +107,7 @@ uv run python manage.py check
 - `GITHUB_TOKEN`：只读公开仓库和适度提高 API 限额。
 - `YOUTUBE_API_KEY`、`QWEN_API_KEY`：尚未配置时自动降级或保留扩展位。
 - `DEEPSEEK_INPUT_COST_PER_M`、`DEEPSEEK_OUTPUT_COST_PER_M`：按供应商当前价格填写，单位为每百万 tokens；不填时只统计 tokens，不伪造人民币成本。
+- `RESEARCH_MAX_SOURCES`：单次任务最多打开的正文来源数，默认 8；建议不要在没有扩容的 2G 主机上盲目调高。
 
 ## Debian 单机部署
 

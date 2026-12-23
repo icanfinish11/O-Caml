@@ -211,7 +211,8 @@ def run_status(request, pk: int):
         "status_label": run.get_status_display(),
         "progress": run.progress,
         "stage": run.current_stage,
-        "evidence_count": run.evidence_count,
+        "evidence_count": run.verified_evidence_count,
+        "lead_count": run.lead_count,
         "error": run.error_message,
         "events": [
             {

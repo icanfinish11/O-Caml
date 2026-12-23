@@ -95,13 +95,21 @@
 
       <section id="evidence" class="report-section">
         <div class="section-heading"><span class="mono">03</span><div><h2>证据与反证</h2><p>原始摘录和定位信息保留在案，结论可以回到来源复核。</p></div></div>
+        {% if run.search_stats %}
+        <div class="search-scope">
+          <div><span>检索查询</span><strong>{{ run.search_plan|length }}</strong></div>
+          <div><span>补充正文</span><strong>{{ run.search_stats.supplement_added|default:0 }}</strong></div>
+          <div><span>未核实线索</span><strong>{{ run.search_stats.leads_added|default:0 }}</strong></div>
+          <details><summary>查看检索词与候选覆盖</summary><ul>{% for query in run.search_plan %}<li>“{{ query }}”</li>{% endfor %}</ul></details>
+        </div>
+        {% endif %}
         {% if evidence %}
         <div class="evidence-dossier">
           {% for item in evidence %}
-          <article class="evidence-record tier-{{ item.tier }}">
+          <article class="evidence-record tier-{{ item.tier }}{% if item.source_type == 'search_snippet' %} is-lead{% endif %}">
             <div class="evidence-index"><span class="mono">E{{ forloop.counter }}</span><strong>T{{ item.tier }}</strong><small>{{ item.get_stance_display }}</small></div>
             <div class="evidence-content">
-              <div class="evidence-title-row"><h3>{{ item.title }}</h3><span class="source-type">{{ item.source_type }}</span></div>
+              <div class="evidence-title-row"><h3>{{ item.title }}</h3><span class="source-type">{{ item.source_type }}</span>{% if item.source_type == 'search_snippet' %}<span class="lead-badge">未核实线索 · 不计入门槛</span>{% endif %}</div>
               <div class="evidence-origin"><span>{{ item.publisher }}</span><span class="mono">{{ item.locator }}</span><span>{{ item.retrieved_at|date:'Y.m.d H:i' }}</span></div>
               {% if item.url %}<a class="source-link" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">查看原始来源 <span aria-hidden="true">↗</span></a>{% endif %}
               <details class="excerpt-details"><summary>查看证据摘录</summary><blockquote>{{ item.excerpt }}</blockquote></details>

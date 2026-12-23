@@ -31,6 +31,24 @@ class AIJSONResult:
     prompt_tokens: int
     completion_tokens: int
     latency_ms: int
+    estimated_cost: Decimal = Decimal("0")
+
+
+def accumulate_ai_usage(run: ResearchRun | None, result: AIJSONResult) -> None:
+    if run is None:
+        return
+    run.prompt_tokens += result.prompt_tokens
+    run.completion_tokens += result.completion_tokens
+    run.model_used = result.model
+    run.actual_cost += result.estimated_cost
+    run.save(
+        update_fields=[
+            "prompt_tokens",
+            "completion_tokens",
+            "model_used",
+            "actual_cost",
+        ]
+    )
 
 
 def _extract_json(text: str) -> dict:
@@ -179,4 +197,5 @@ def chat_json(
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
         latency_ms=latency_ms,
+        estimated_cost=estimated_cost,
     )

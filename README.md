@@ -12,7 +12,7 @@ O-Caml（工作名：现实校准台）是一个面向独立创作者的 PC Web 
 
 ## 当前阶段
 
-MVP 已实现并可本地运行：邀请注册、个人条件、文字/链接校准任务、单 Worker 研究队列、GitHub/Bilibili/网页来源读取、DeepSeek 证据报告、实践复盘、只读分享与运营台。
+MVP 已实现并可本地运行：邀请注册、个人条件、文字/链接校准任务、单 Worker 研究队列、无链接想法的自动扩检、GitHub/Bilibili/网页来源读取、DeepSeek 证据报告、实践复盘、只读分享与运营台。搜索摘要仅作 T4 未核实线索，不参与判决门槛。
 
 - [产品需求文档](docs/PRD.md)
 - [技术方案](docs/ARCHITECTURE.md)
@@ -39,7 +39,7 @@ uv run python manage.py run_research_worker --poll 2
 - Django 单体应用、服务端模板与少量原生 JavaScript；
 - SQLite WAL、数据库任务表和单 Worker；
 - systemd、Caddy、Gunicorn；
-- GitHub、视频页面、普通网页及大模型 API 的适配器层；
+- DeepSeek 查询规划、DuckDuckGo/Bing RSS 发现、GitHub 仓库/Issue 搜索、视频页面、官方文档、普通网页及大模型 API 的适配器层；
 - 默认私密，可创建有有效期、可撤销的只读分享链接。
 
 真实用户案例、账号、成本和私有产物不进入公开仓库。

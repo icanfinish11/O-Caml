@@ -197,7 +197,7 @@ GITHUB_TOKEN = os.getenv('GITHUB_TOKEN') or _local_credentials.get('github', '')
 YOUTUBE_API_KEY = os.getenv('YOUTUBE_API_KEY', '')
 QWEN_API_KEY = os.getenv('QWEN_API_KEY', '')
 
-RESEARCH_MAX_SOURCES = int(os.getenv('RESEARCH_MAX_SOURCES', '6'))
+RESEARCH_MAX_SOURCES = int(os.getenv('RESEARCH_MAX_SOURCES', '8'))
 RESEARCH_FETCH_TIMEOUT = int(os.getenv('RESEARCH_FETCH_TIMEOUT', '18'))
 RESEARCH_LLM_TIMEOUT = int(os.getenv('RESEARCH_LLM_TIMEOUT', '75'))
 RESEARCH_SOFT_COST_LIMIT = float(os.getenv('RESEARCH_SOFT_COST_LIMIT', '3.0'))
@@ -216,6 +216,8 @@ LOGGING = {
     'root': {'handlers': ['console'], 'level': 'INFO'},
     'loggers': {
         'django.request': {'handlers': ['console'], 'level': 'WARNING', 'propagate': False},
+        'primp': {'handlers': ['console'], 'level': 'WARNING', 'propagate': False},
+        'ddgs': {'handlers': ['console'], 'level': 'WARNING', 'propagate': False},
     },
 }
 
