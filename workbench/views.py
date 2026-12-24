@@ -134,14 +134,16 @@ def home(request):
     if request.method == "POST" and form.is_valid():
         profile = request.user.workbench_profile
         text = form.cleaned_data["input_text"]
+        product_note = (form.cleaned_data.get("product_note") or "").strip()
         urls = extract_urls(text)
-        category = form.cleaned_data.get("category") or _infer_category(text)
+        category = form.cleaned_data.get("category") or _infer_category(f"{text}\n{product_note}")
         mode = form.cleaned_data["mode"]
         depth = form.cleaned_data["depth"]
         project = Project.objects.create(
             owner=request.user,
             title=_project_title(text),
             input_text=text,
+            product_note=product_note,
             input_urls=urls,
             category=category,
         )
@@ -154,7 +156,13 @@ def home(request):
             constraints_snapshot=form.build_constraints(profile, urls),
         )
         emit_event(run, ResearchEvent.EventType.PLAN, "任务已进入队列", "后台只有一个研究 Worker，任务会按顺序真实取证。")
-        _audit(request.user, "create_run", "research_run", run.pk, {"mode": mode, "depth": depth})
+        _audit(
+            request.user,
+            "create_run",
+            "research_run",
+            run.pk,
+            {"mode": mode, "depth": depth, "has_product_note": bool(product_note)},
+        )
         return redirect("workbench:run_live", pk=run.pk)
 
     projects = list(

@@ -27,6 +27,12 @@ THREE_D_RE = re.compile(r"(?<![0-9a-z])3d(?![0-9a-z])|三维|三渲二|blender|c
 LIVE_RE = re.compile(r"实拍|真人|口播|vlog|探店|访谈|录播", re.I)
 MOTION_RE = re.compile(r"动态图形|信息图|数据可视化|ui\s*演示|mg动画|滑屏|课件|ppt", re.I)
 CONFIRMED_RE = re.compile(r"作者.{0,12}(确认|回复|说过|表示)|创作者.{0,12}(确认|回复|说过)|已确认|一手证实", re.I)
+GENERIC_ANIMATION_RE = re.compile(r"动画|anime|animation", re.I)
+SCREEN_RE = re.compile(r"录屏|屏幕录制|软件演示|操作演示|screencast|screen\s*recording", re.I)
+NEGATED_NOTE_RE = re.compile(
+    r"(?:不是|并非|非|没有使用|没用|不含|排除)\s*(?:纯)?\s*(?:ai\s*生成|aigc|生成式视频|ai|3d|三维|三渲二|blender|c4d|maya|unreal|虚幻|2d|二维|日系|二次元|实拍|真人|录屏|动态图形)",
+    re.I,
+)
 
 
 def _safe_dict(value) -> dict:
@@ -35,6 +41,48 @@ def _safe_dict(value) -> dict:
 
 def _semantic_text(value: str) -> str:
     return re.sub(r"https?://\S+", " ", value or "")
+
+
+def _extract_product_note_signal(note: str) -> dict:
+    raw = re.sub(r"\s+", " ", str(note or "")).strip()
+    if not raw:
+        return {"used": False, "ignored": False, "mediums": [], "ai": False, "tools": [], "summary": ""}
+    cleaned = NEGATED_NOTE_RE.sub(" ", _semantic_text(raw))
+    mediums = []
+    is_three_d = bool(THREE_D_RE.search(cleaned))
+    if TWO_D_RE.search(cleaned) or (GENERIC_ANIMATION_RE.search(cleaned) and not is_three_d):
+        mediums.append("2d_animation")
+    if is_three_d:
+        mediums.append("3d_animation")
+    if LIVE_RE.search(cleaned):
+        mediums.append("live_action")
+    if SCREEN_RE.search(cleaned):
+        mediums.append("screen_recording")
+    elif MOTION_RE.search(cleaned):
+        mediums.append("motion_graphics")
+    tools = [name for name, pattern in AI_TOOL_PATTERNS.items() if re.search(pattern, cleaned, re.I)]
+    ai_signal = bool(AI_SIGNAL_RE.search(cleaned)) or bool(tools)
+    medium_labels = {
+        "2d_animation": "2D/二维动画",
+        "3d_animation": "3D/三维动画",
+        "live_action": "实拍/真人视频",
+        "screen_recording": "录屏/软件演示",
+        "motion_graphics": "动态图形/界面演示",
+    }
+    parts = [medium_labels[key] for key in mediums]
+    if ai_signal:
+        parts.append("AI/AIGC 制作线索")
+    if tools:
+        parts.append("提到工具：" + "、".join(tools[:6]))
+    summary = "；".join(parts)
+    return {
+        "used": bool(summary),
+        "ignored": bool(raw and not summary),
+        "mediums": list(dict.fromkeys(mediums)),
+        "ai": ai_signal,
+        "tools": tools,
+        "summary": summary,
+    }
 
 
 def _collect_signals(run: ResearchRun) -> dict:
@@ -66,6 +114,8 @@ def _collect_signals(run: ResearchRun) -> dict:
         if item.source_type in {"author_comments", "reference_dossier"} or metadata.get("reference"):
             author_confirmed = True
     text = "\n".join(part for part in texts if part)
+    product_note = getattr(run.project, "product_note", "") or ""
+    user_note_signal = _extract_product_note_signal(product_note)
     if CONFIRMED_RE.search(text):
         author_confirmed = True
     return {
@@ -76,6 +126,8 @@ def _collect_signals(run: ResearchRun) -> dict:
         "visuals": visual_records,
         "author_confirmed": author_confirmed,
         "has_external_metadata": has_external_metadata,
+        "product_note": product_note,
+        "user_note_signal": user_note_signal,
     }
 
 
@@ -107,6 +159,7 @@ def _ai_evidence(signals: dict, chosen_visual: dict) -> tuple[str, str, list[str
     visual_confidence = str(visual_ai.get("confidence") or "low")
     semantic_text = _semantic_text(signals["text"] + "\n" + "\n".join(signals["tags"]))
     text_ai = bool(AI_SIGNAL_RE.search(semantic_text))
+    note_ai = bool(signals["user_note_signal"].get("ai"))
     reasons = []
     if signals["confirmed_tools"]:
         reasons.append("作者或参考档案明确提到：" + "、".join(signals["confirmed_tools"][:6]))
@@ -115,6 +168,8 @@ def _ai_evidence(signals: dict, chosen_visual: dict) -> tuple[str, str, list[str
             {name for name, pattern in AI_TOOL_PATTERNS.items() if re.search(pattern, semantic_text, re.I)}
         )
         reasons.append("标题、简介、标签或正文出现 AI 制作信号" + ("：" + "、".join(matched[:6]) if matched else ""))
+    if note_ai:
+        reasons.append("用户补充说明提到 AI/AIGC 制作线索（仅用户陈述，未独立核实）")
     if visual_ai.get("signals"):
         reasons.extend(str(item)[:180] for item in visual_ai.get("signals", [])[:4])
 
@@ -128,8 +183,11 @@ def _ai_evidence(signals: dict, chosen_visual: dict) -> tuple[str, str, list[str
         status = "likely"
         confidence = "medium" if visual_status == "likely" else visual_confidence
     elif visual_status == "unlikely":
-        status = "unlikely"
-        confidence = "medium"
+        status = "uncertain" if note_ai else "unlikely"
+        confidence = "low" if note_ai else "medium"
+    elif note_ai:
+        status = "likely"
+        confidence = "medium" if chosen_visual else "low"
     else:
         status = "uncertain"
         confidence = "low"
@@ -140,21 +198,35 @@ def _ai_evidence(signals: dict, chosen_visual: dict) -> tuple[str, str, list[str
 
 def _classify(signals: dict, medium: str, chosen_visual: dict, ai_status: str, ai_confidence: str) -> tuple[str, str, str, str]:
     corpus = _semantic_text(signals["text"] + "\n" + "\n".join(signals["tags"]))
-    is_two_d = medium == "2d_animation" or bool(TWO_D_RE.search(corpus))
-    is_three_d = medium == "3d_animation" or bool(THREE_D_RE.search(corpus))
-    is_live = medium == "live_action" or bool(LIVE_RE.search(corpus))
-    is_motion = medium in {"motion_graphics", "screen_recording", "text_or_slides"} or bool(MOTION_RE.search(corpus))
+    note_mediums = signals["user_note_signal"].get("mediums") or []
+    user_medium = note_mediums[0] if len(note_mediums) == 1 else None
+    effective_medium = medium if medium != "unknown" else (user_medium or "unknown")
+    user_only_medium = medium == "unknown" and user_medium is not None
+    explicit_medium = effective_medium != "unknown"
+    is_two_d = effective_medium == "2d_animation" or (not explicit_medium and bool(TWO_D_RE.search(corpus)))
+    is_three_d = effective_medium == "3d_animation" or (not explicit_medium and bool(THREE_D_RE.search(corpus)))
+    is_live = effective_medium == "live_action" or (not explicit_medium and bool(LIVE_RE.search(corpus)))
+    is_motion = effective_medium in {"motion_graphics", "screen_recording", "text_or_slides"} or (
+        not explicit_medium and bool(MOTION_RE.search(corpus))
+    )
     genre = str(chosen_visual.get("genre") or "").strip()
 
     if is_two_d and ai_status in {"confirmed", "likely"}:
-        label = "2D AIGC 动画/叙事视频" if genre else "2D AIGC 动画视频"
-        confidence = "high" if ai_status == "confirmed" and ai_confidence == "high" else "medium"
+        label = "2D AIGC 动画（用户补充；来源待核验）" if user_only_medium else ("2D AIGC 动画/叙事视频" if genre else "2D AIGC 动画视频")
+        if ai_status == "confirmed" and ai_confidence == "high":
+            confidence = "high"
+        elif medium != "unknown" or ai_confidence == "medium":
+            confidence = "medium"
+        else:
+            confidence = "low"
         return "2d_aigc", label, confidence, genre or "动画短片/MV/剧情片段"
     if is_two_d:
-        return "2d_animation", "2D AIGC 动画（同类型复现；原片来源待核验）", "medium" if medium == "2d_animation" else "low", genre or "2D 动画"
+        confidence = "medium" if medium == "2d_animation" else "low"
+        return "2d_animation", "2D AIGC 动画（同类型复现；原片来源待核验）", confidence, genre or "2D 动画"
     if is_three_d:
         label = "3D AIGC 动画视频" if ai_status in {"confirmed", "likely"} else "3D 动画/建模视频"
-        return "3d_aigc" if ai_status in {"confirmed", "likely"} else "3d_animation", label, "medium", genre or "3D 动画"
+        confidence = "medium" if medium != "unknown" else "low"
+        return "3d_aigc" if ai_status in {"confirmed", "likely"} else "3d_animation", label, confidence, genre or "3D 动画"
     if is_live:
         label = "AI 辅助实拍/数字人视频" if ai_status in {"confirmed", "likely"} else "实拍/口播视频"
         return "live_action", label, "medium" if medium == "live_action" else "low", genre or "实拍内容"
@@ -297,6 +369,7 @@ def _fallback_route(profile_key: str) -> list[dict]:
 
 def build_content_profile(run: ResearchRun) -> dict:
     signals = _collect_signals(run)
+    note_signal = signals["user_note_signal"]
     medium, chosen_visual = _visual_medium(signals["visuals"])
     ai_status, ai_confidence, ai_reasons = _ai_evidence(signals, chosen_visual)
     profile_key, label, confidence, genre = _classify(signals, medium, chosen_visual, ai_status, ai_confidence)
@@ -316,6 +389,14 @@ def build_content_profile(run: ResearchRun) -> dict:
                     if part
                 ),
                 "weight": "strong",
+            }
+        )
+    if note_signal.get("used"):
+        basis.append(
+            {
+                "source": "用户补充说明（仅线索）",
+                "finding": f"用户描述包含：{note_signal.get('summary')}；未作为已核实事实，只用于补足品类判断。",
+                "weight": "limited",
             }
         )
     if signals["tags"] or signals["has_external_metadata"]:
@@ -356,6 +437,13 @@ def build_content_profile(run: ResearchRun) -> dict:
         limitations.append("没有可用的画面抽样，视觉品类判断缺少直接证据。")
     if not signals["has_external_metadata"]:
         limitations.append("原链接标题、标签、作者留言未读取成功；品类主要依据上传内容和抽样帧。")
+    note_mediums = note_signal.get("mediums") or []
+    if chosen_visual and len(note_mediums) == 1 and medium != note_mediums[0]:
+        limitations.append("用户补充说明与抽样帧的媒介判断不一致；以画面证据为主，用户说明保留待核验。")
+    elif note_signal.get("used") and not chosen_visual:
+        limitations.append("品类判断使用了用户补充线索；它属于用户陈述，尚未被独立证据确认。")
+    elif note_signal.get("ignored"):
+        limitations.append("用户补充说明没有可识别的品类、媒介或制作线索，已从品类判断中忽略。")
     if not signals["confirmed_tools"]:
         limitations.append("没有作者确认的具体工具；下列工具链是同行路线候选，不是对原作者用法的断言。")
     if ai_status != "confirmed":
@@ -367,6 +455,7 @@ def build_content_profile(run: ResearchRun) -> dict:
         ai_status, "待确认"
     )
     confidence_label = {"high": "高", "medium": "中", "low": "低"}.get(confidence, "低")
+    basis_prefix = "根据用户补充线索与已读取内容" if note_signal.get("used") else "根据已读取内容"
     profile = {
         "key": profile_key,
         "label": label,
@@ -376,8 +465,10 @@ def build_content_profile(run: ResearchRun) -> dict:
         "ai_generation_status": ai_status,
         "ai_generation_label": ai_label,
         "route_family": "2d_aigc" if profile_key in {"2d_aigc", "2d_animation"} else profile_key,
+        "user_note_status": "used" if note_signal.get("used") else ("ignored" if note_signal.get("ignored") else "none"),
+        "user_note_summary": note_signal.get("summary") or "",
         "summary": (
-            f"根据已读取内容，初步判定为「{label}」（{confidence_label}置信，AI 生成状态：{ai_label}）。"
+            f"{basis_prefix}，初步判定为「{label}」（{confidence_label}置信，AI 生成状态：{ai_label}）。"
             + (f" 画面摘要：{str(chosen_visual.get('summary') or '')[:180]}" if chosen_visual else "")
         ),
         "evidence_basis": basis,

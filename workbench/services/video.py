@@ -712,7 +712,7 @@ def _method_chain(parts: list[str]) -> str:
     return "+".join(dict.fromkeys(part for part in parts if part)) or "unknown"
 
 
-def extract_video_content_url(url: str, run=None) -> VideoExtraction:
+def extract_video_content_url(url: str, run=None, source_context: str = "") -> VideoExtraction:
     attempts: list[str] = []
     probes = _with_retry("视频探测", attempts, lambda: _probe_url(url))
     duration = float(probes.get("duration") or 0)
@@ -728,6 +728,7 @@ def extract_video_content_url(url: str, run=None) -> VideoExtraction:
             f"发布者：{publisher}",
             f"标签：{'、'.join(tags[:12])}" if tags else "",
             f"简介：{str(probes.get('description') or '')[:500]}" if probes.get("description") else "",
+            f"用户补充说明（仅用户陈述）:{str(source_context or '')[:500]}" if source_context else "",
         ]
         if part
     )

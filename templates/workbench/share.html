@@ -7,6 +7,7 @@
       <div class="eyebrow">READ-ONLY EVIDENCE DOCKET · 只读卷宗</div>
       <h1>{{ snapshot.project.title }}</h1>
       <div class="report-meta"><span>{{ snapshot.project.category }}</span><i></i><span>{{ snapshot.mode }}</span><i></i><span>快照 {{ snapshot.generated_at|slice:':10' }}</span></div>
+      {% if snapshot.product_note %}<p class="report-user-note"><span>用户补充 · 仅作线索</span>{{ snapshot.product_note|truncatechars:280 }}</p>{% endif %}
     </div>
   </header>
   <section class="verdict-sheet tone-{% if snapshot.verdict.key == 'conditional_go' %}positive{% elif snapshot.verdict.key == 'validate_first' %}caution{% elif snapshot.verdict.key == 'not_recommended' %}negative{% else %}unknown{% endif %}">

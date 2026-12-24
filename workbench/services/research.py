@@ -112,6 +112,7 @@ def process_run(run_id: int) -> ResearchRun:
         max_sources = max(1, settings.RESEARCH_MAX_SOURCES)
         upload_id = (run.constraints_snapshot or {}).get("upload_id")
         upload = ProjectUpload.objects.filter(pk=upload_id, project=run.project).first() if upload_id else None
+        product_note = (run.project.product_note or "").strip()
         if upload:
             run.current_stage = "读取用户上传的材料"
             run.progress = 10
@@ -130,7 +131,10 @@ def process_run(run_id: int) -> ResearchRun:
                     local_path,
                     upload.original_name,
                     original_name=upload.original_name,
-                    source_context=f"{run.project.title}\n{run.project.input_text}",
+                    source_context=(
+                        f"{run.project.title}\n{run.project.input_text}"
+                        + (f"\n用户补充说明（仅用户陈述）:{product_note}" if product_note else "")
+                    ),
                     run=run,
                 )
             upload_key = "upload:" + sha256(
@@ -216,6 +220,7 @@ def process_run(run_id: int) -> ResearchRun:
                 on_progress=handle_progress,
                 extract_video=not bool(upload),
                 run=run,
+                source_context=product_note,
             )
             documents = existing_documents + direct_documents
 

@@ -253,9 +253,18 @@ def synthesize_report(run: ResearchRun, content_profile: dict | None = None) -> 
         },
     }
     profile_context = json.dumps(content_profile or {}, ensure_ascii=False)[:10000]
+    profile_data = (content_profile or {}).get("profile") or {}
+    if profile_data.get("user_note_status") == "used":
+        note_for_report = str(profile_data.get("user_note_summary") or "") + "（仅用户陈述，未独立核实）"
+    elif profile_data.get("user_note_status") == "ignored":
+        note_for_report = "未提取到可用于品类或制作流程判断的有效信息，已忽略。"
+    else:
+        note_for_report = (run.project.product_note or "").strip()[:800] or "无"
     user_prompt = f"""项目：{run.project.title}
 用户原始输入：
 {run.project.input_text}
+用户补充说明（仅作用户陈述，不得当作已确认事实）：
+{note_for_report}
 
 模式：{run.get_mode_display()}；深度：{run.get_depth_display()}
 个人条件（仅用于匹配，不要把不完整的条件当作行业事实）：
@@ -266,6 +275,7 @@ def synthesize_report(run: ResearchRun, content_profile: dict | None = None) -> 
 证据之间的数字、时间和事实必须按来源原样引用。请给出 3–5 个 claims。
 视频类项目必须遵守：先确认作品媒介与品类，再解释制作流程；字幕、OCR 或语音转写只能辅助判断，不能单独决定作品类型。
 以下 content_profile 由程序从抽样帧与可读取资料生成。保留它的品类、置信度和限制说明；不得把候选工具写成作者实际采用的工具。
+用户补充说明只有在 content_profile.user_note_status=used 时才能用于补足品类论证；若为 ignored 或与画面/作者证据冲突，不得用它覆盖证据结论。
 如果 route_family 是 2d_aigc，必须完整保留 production_route 中的导演分镜、关键帧生图、工作流骨架、图生视频抽卡、剪辑动效和声音交付；ai_generation_status 为 uncertain 只需说明原片来源待核验，不得取消或弱化这条复现路线。
 <content_profile>
 {profile_context}

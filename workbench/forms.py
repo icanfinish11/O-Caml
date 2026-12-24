@@ -126,6 +126,20 @@ class ProjectCreateForm(forms.Form):
             }
         ),
     )
+    product_note = forms.CharField(
+        label="作品类型补充（可选）",
+        max_length=1200,
+        required=False,
+        widget=forms.Textarea(
+            attrs={
+                "class": "field-input field-textarea product-note-input",
+                "rows": 3,
+                "placeholder": "例如：这是 2D AIGC 动画、3D 建模动画、实拍口播、动态图形或软件录屏。只写你知道的部分。",
+                "spellcheck": "false",
+            }
+        ),
+        help_text="系统会把它当补充线索，不会覆盖实际视频与来源证据；无关内容会自动忽略。",
+    )
     category = forms.ChoiceField(
         label="项目类别",
         choices=[("", "自动判断"), *Project.Category.choices],

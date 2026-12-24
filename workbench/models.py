@@ -98,6 +98,7 @@ class Project(models.Model):
     owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name="projects")
     title = models.CharField(max_length=180)
     input_text = models.TextField()
+    product_note = models.TextField(blank=True)
     input_urls = models.JSONField(default=list, blank=True)
     category = models.CharField(max_length=32, choices=Category.choices, default=Category.GENERAL)
     is_archived = models.BooleanField(default=False)

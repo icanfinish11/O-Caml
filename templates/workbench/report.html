@@ -12,6 +12,7 @@
         <span>{{ project.get_category_display }}</span><i></i><span>{{ run.get_mode_display }}</span><i></i><span>{{ run.get_depth_display }}</span><i></i><span>{{ run.finished_at|date:'Y.m.d H:i' }}</span>
       </div>
       <p class="report-input-quote">{{ project.input_text|truncatechars:240 }}</p>
+      {% if project.product_note %}<p class="report-user-note"><span>用户补充 · 仅作线索</span>{{ project.product_note|truncatechars:280 }}</p>{% endif %}
     </div>
     <div class="report-actions">
       <form method="post" action="{% url 'workbench:project_rerun' project.pk %}" class="inline-action">{% csrf_token %}<button class="button button-ghost" type="submit">重新核验数据</button></form>

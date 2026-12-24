@@ -24,6 +24,13 @@
         {{ form.input_text.errors }}
       </div>
 
+      <div class="product-note-field {% if form.product_note.errors %}has-error{% endif %}">
+        <label for="{{ form.product_note.id_for_label }}">{{ form.product_note.label }}</label>
+        {{ form.product_note }}
+        <p class="field-help">{{ form.product_note.help_text }}</p>
+        {{ form.product_note.errors }}
+      </div>
+
       <fieldset class="choice-section">
         <legend><span>你要怎么看这件事</span><small>默认综合校准</small></legend>
         <div class="mode-grid">

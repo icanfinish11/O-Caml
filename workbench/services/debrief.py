@@ -105,6 +105,7 @@ def freeze_report_snapshot(run) -> dict:
         "generated_at": timezone.now().isoformat(),
         "project": {"title": run.project.title, "category": run.project.get_category_display()},
         "input_text": run.project.input_text,
+        "product_note": run.project.product_note,
         "mode": run.get_mode_display(),
         "depth": run.get_depth_display(),
         "search_plan": run.search_plan,

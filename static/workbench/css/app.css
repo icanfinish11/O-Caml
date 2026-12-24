@@ -249,6 +249,12 @@ h1, h2, h3, p { margin-top: 0; }
 .command-input::placeholder { color: #a09d93; }
 .command-input:focus { border-color: var(--seal); }
 .input-meta { display: flex; justify-content: space-between; gap: 18px; padding-top: 8px; color: var(--muted); font-size: 10px; }
+.product-note-field { margin-top: 16px; padding: 13px 15px; border: 1px solid var(--line); background: var(--paper); }
+.product-note-field label { display: block; margin-bottom: 6px; color: var(--ink-soft); font-family: var(--serif); font-size: 14px; font-weight: 600; }
+.product-note-input { width: 100%; min-height: 72px; padding: 7px 9px; font-size: 12px; line-height: 1.65; }
+.product-note-field .field-help { margin-top: 6px; }
+.report-user-note { margin: 10px 0 0; padding-left: 12px; border-left: 2px solid var(--green); color: var(--muted); font-size: 11px; line-height: 1.7; }
+.report-user-note span { margin-right: 9px; color: var(--green); font-family: var(--mono); font-size: 9px; letter-spacing: .05em; }
 .choice-section { border: 0; padding: 0; margin: 28px 0 24px; }
 .choice-section legend, .depth-fieldset legend { width: 100%; display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; font-size: 12px; font-weight: 600; }
 .choice-section legend small { color: var(--muted); font-weight: 400; }
