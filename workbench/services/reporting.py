@@ -8,6 +8,7 @@ from typing import Any
 from workbench.models import Evidence, MinimumPath, Project, ResearchRun, UserProfile, Verdict
 
 from .ai import AIResponseError, AIServiceUnavailable, accumulate_ai_usage, chat_json
+from .content_analysis import apply_content_profile, build_content_profile
 
 
 SYSTEM_PROMPT = """你是 O-Caml 的证据分析员。你必须遵守以下规则：
@@ -20,7 +21,8 @@ SYSTEM_PROMPT = """你是 O-Caml 的证据分析员。你必须遵守以下规�
    T4 或标记为 UNVERIFIED_SEARCH_LEAD 的搜索摘要只能用于提出待核实问题，绝不能支撑或反驳结论。
 7. 最低路径必须便宜、能产生真实产物，并包含停止条件与 if-then 计划。
 8. 报告的核心是回答“这个对象实际是怎么做出来的、需要什么能力和技术栈、应该怎样学”。外部搜索案例、价格、争议和替代方案只用于佐证、反方、劝解和可行路径参考，不能取代核心拆解。
-9. 输出一个合法 JSON 对象，不输出 Markdown、注释或多余文字。"""
+9. 输出一个合法 JSON 对象，不输出 Markdown、注释或多余文字。
+10. 对视频作品，先采信程序根据抽样帧、转写、OCR、标题、标签和作者说明生成的 content_profile，再谈制作流程。不得把字幕数量当成作品品类，也不得把候选工具写成作者已确认的用法。"""
 
 
 @dataclass
@@ -178,10 +180,12 @@ def _fallback_report(run: ResearchRun, gate: EvidenceGate) -> dict:
     }
 
 
-def synthesize_report(run: ResearchRun) -> dict:
+def synthesize_report(run: ResearchRun, content_profile: dict | None = None) -> dict:
     gate = evaluate_evidence_gate(run)
     profile = run.initiated_by.workbench_profile
     evidence = list(run.evidence_items.all())
+    if content_profile is None and any(item.source_type == "video_content" for item in evidence):
+        content_profile = build_content_profile(run)
     if not evidence:
         run.model_used = "规则引擎"
         run.save(update_fields=["model_used"])
@@ -230,8 +234,23 @@ def synthesize_report(run: ResearchRun) -> dict:
             "wrong_paths": [{"title": "容易走歪的路", "reason": "为什么不该先投入"}],
             "cost_and_risk": "预算、周期与残余风险",
             "auxiliary_role": "补充案例和外部证据在本报告中的作用",
+            "production_route": [
+                {
+                    "stage": "制作环节",
+                    "goal": "该环节的目标",
+                    "workflow": "具体做法",
+                    "stack": "技术栈",
+                    "output": "产物",
+                    "acceptance": "验收标准",
+                    "basis": "已确认|推断|候选路线|推荐基础",
+                }
+            ],
+            "toolchain": [
+                {"role": "工具用途", "tools": ["工具"], "certainty": "已确认|候选工具链|可选增效", "note": "使用边界"}
+            ],
         },
     }
+    profile_context = json.dumps(content_profile or {}, ensure_ascii=False)[:10000]
     user_prompt = f"""项目：{run.project.title}
 用户原始输入：
 {run.project.input_text}
@@ -243,6 +262,11 @@ def synthesize_report(run: ResearchRun) -> dict:
 证据门槛：{'已通过' if gate.passed else '未通过'}。{gate.note}
 重要：如果证据门槛未通过，verdict.key 必须写 insufficient；但其余字段仍要尽量有用、具体、承认已确认的部分。
 证据之间的数字、时间和事实必须按来源原样引用。请给出 3–5 个 claims。
+视频类项目必须遵守：先确认作品媒介与品类，再解释制作流程；字幕、OCR 或语音转写只能辅助判断，不能单独决定作品类型。
+以下 content_profile 由程序从抽样帧与可读取资料生成。保留它的品类、置信度和限制说明；不得把候选工具写成作者实际采用的工具。
+<content_profile>
+{profile_context}
+</content_profile>
 为避免 JSON 过长：每条 rationale 不超过 140 个汉字；verdict.summary 为 2–3 句；conditions 最多 4 条；
 counterarguments/conflicts 各最多 3 条；failure_modes 最多 5 条；minimum_path 的 steps 最多 5 步、
 stop_conditions 最多 4 条、questions 最多 3 条、if_then 最多 3 条。所有字符串简洁，不重复原文。
@@ -271,9 +295,18 @@ stop_conditions 最多 4 条、questions 最多 3 条、if_then 最多 3 条。�
         verdict["key"] = "insufficient"
         verdict["headline"] = "证据不足，暂不能判决"
         verdict["is_fragile"] = True
+    if content_profile:
+        apply_content_profile(data, content_profile)
     return data
-def persist_report(run: ResearchRun, data: dict) -> Verdict:
-    evidence = list(run.evidence_items.all())
+
+
+def persist_report(
+    run: ResearchRun,
+    data: dict,
+    *,
+    evidence_items_override: list[Evidence] | None = None,
+) -> Verdict:
+    evidence = list(evidence_items_override) if evidence_items_override else list(run.evidence_items.all())
     evidence_map = {
         f"E{index}": item
         for index, item in enumerate(evidence, start=1)

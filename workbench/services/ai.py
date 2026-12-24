@@ -78,6 +78,7 @@ def chat_json(
     run: ResearchRun | None = None,
     max_tokens: int = 3600,
     temperature: float = 0.15,
+    image_data_urls: list[str] | None = None,
 ) -> AIJSONResult:
     api_key = settings.DEEPSEEK_API_KEY
     if not api_key:
@@ -85,16 +86,30 @@ def chat_json(
 
     started = time.perf_counter()
     model = settings.DEEPSEEK_MODEL
+    if image_data_urls:
+        user_content: str | list[dict] = [{"type": "text", "text": user_prompt}]
+        user_content.extend(
+            {
+                "type": "image_url",
+                "image_url": {"url": image_url, "detail": "low"},
+            }
+            for image_url in image_data_urls
+            if isinstance(image_url, str) and image_url.startswith("data:image/")
+        )
+    else:
+        user_content = user_prompt
+
     payload = {
         "model": model,
         "messages": [
             {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
+            {"role": "user", "content": user_content},
         ],
         "temperature": temperature,
         "max_tokens": max_tokens,
-        "response_format": {"type": "json_object"},
     }
+    if not image_data_urls:
+        payload["response_format"] = {"type": "json_object"}
     try:
         response = requests.post(
             f"{settings.DEEPSEEK_BASE_URL}/chat/completions",

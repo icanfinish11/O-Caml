@@ -18,6 +18,7 @@ def plan_ai_search_queries(
     depth: str,
     seed_titles: list[str],
     run: ResearchRun,
+    content_profile: dict | None = None,
 ) -> list[str]:
     limit = {"fast": 2, "standard": 3, "deep": 4}.get(depth, 3)
     category_label = Project.Category(category).label if category in Project.Category.values else category
@@ -26,10 +27,13 @@ def plan_ai_search_queries(
 
 项目类别：{category_label}
 已直接读取的标题（可能没有）：{'; '.join(seed_titles[:3]) or '无'}
+已判定的内容品类（仅用于聚焦检索，不代表事实）：
+{(content_profile or {}).get('profile', {}).get('label') or '待判定'}
+候选生产流程：{'；'.join(step.get('stage', '') for step in (content_profile or {}).get('production_route', [])[:6]) or '无'}
 
 请生成最多 {limit} 条短查询，覆盖：
 - 1 条英文核心主题查询（便于国际资料与 GitHub 检索）；
-- 1 条官方文档或规范查询；
+- 1 条围绕已判定品类、工作流或工具角色的核实查询；
 - 1 条失败、限制、问题或反方经验查询；
 - 深度任务可再补 1 条开源实现、成本或替代方案查询。
 

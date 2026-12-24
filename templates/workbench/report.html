@@ -42,7 +42,7 @@
       <div class="toc-sticky">
         <span class="mono">CONTENTS</span>
         <a href="#verdict">01 判决与条件</a>
-        <a href="#capabilities">02 能力与技术栈</a>
+        <a href="#capabilities">02 作品判断与技术栈</a>
         <a href="#matrix">03 判断矩阵</a>
         <a href="#evidence">04 证据与反证</a>
         <a href="#conflict">05 冲突与失败预演</a>
@@ -71,8 +71,9 @@
       </section>
 
       <section id="capabilities" class="report-section">
-        <div class="section-heading"><span class="mono">02</span><div><h2>能力与技术栈</h2><p>先把做出这个东西真正需要的能力说透；外部证据只用于佐证和校准。</p></div></div>
+        <div class="section-heading"><span class="mono">02</span><div><h2>作品判断、制作流程、能力与技术栈</h2><p>先判断作品到底是什么，再推演生产流程；作者确认与候选工具分开标注。</p></div></div>
         {% if verdict.deep_analysis %}
+          {% include "workbench/_analysis_profile.html" with deep=verdict.deep_analysis %}
           {% if verdict.deep_analysis.auxiliary_role %}<div class="auxiliary-role"><strong>辅助证据的角色</strong><span>{{ verdict.deep_analysis.auxiliary_role }}</span></div>{% endif %}
           {% if verdict.deep_analysis.capability_stack %}
           <div class="capability-table-wrap"><table class="capability-table"><thead><tr><th>能力层</th><th>必须掌握的能力</th><th>对应技术栈</th><th>验收标准</th></tr></thead><tbody>

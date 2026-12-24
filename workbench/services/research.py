@@ -13,6 +13,7 @@ from workbench.models import Evidence, Project, ProjectUpload, ResearchEvent, Re
 
 from . import sources as source_service
 from .ai import AIResponseError, AIServiceUnavailable
+from .content_analysis import apply_content_profile, build_content_profile
 from .query_planning import plan_ai_search_queries
 from .reporting import evaluate_evidence_gate, persist_report, synthesize_report
 from .search import SearchCandidate, canonical_url, discover_search_candidates
@@ -129,6 +130,8 @@ def process_run(run_id: int) -> ResearchRun:
                     local_path,
                     upload.original_name,
                     original_name=upload.original_name,
+                    source_context=f"{run.project.title}\n{run.project.input_text}",
+                    run=run,
                 )
             upload_key = "upload:" + sha256(
                 f"{upload.pk}:{upload.original_name}:{local_path}".encode("utf-8")
@@ -147,7 +150,8 @@ def process_run(run_id: int) -> ResearchRun:
             )
 
         reference_report_data: dict | None = None
-        if not upload and direct_urls:
+        reference_evidence_items: list[Evidence] = []
+        if direct_urls:
             cached_urls = []
             for url in direct_urls:
                 dossier = VerifiedDossier.objects.filter(canonical_url=canonical_url(url)).first()
@@ -161,7 +165,8 @@ def process_run(run_id: int) -> ResearchRun:
                         "verified_dossier": True,
                         "dossier_id": dossier.pk,
                     }
-                    Evidence.objects.create(run=run, **payload)
+                    evidence_item = Evidence.objects.create(run=run, **payload)
+                    reference_evidence_items.append(evidence_item)
                 if dossier.report_data:
                     reference_report_data = dossier.report_data
                 emit_event(
@@ -210,8 +215,31 @@ def process_run(run_id: int) -> ResearchRun:
                 max_sources=direct_capacity,
                 on_progress=handle_progress,
                 extract_video=not bool(upload),
+                run=run,
             )
             documents = existing_documents + direct_documents
+
+        has_video_evidence = any(
+            item.source_type == "video_content"
+            or (item.metadata or {}).get("visual_analysis")
+            for item in run.evidence_items.all()
+        )
+        content_profile: dict | None = build_content_profile(run) if has_video_evidence else None
+        if content_profile:
+            profile = content_profile["profile"]
+            limitations = "；".join(profile.get("limitations") or [])
+            emit_event(
+                run,
+                ResearchEvent.EventType.EVIDENCE,
+                f"识别作品品类：{profile.get('label')}",
+                (profile.get("summary") or "") + (f" 限制：{limitations}" if limitations else ""),
+                {
+                    "key": profile.get("key"),
+                    "confidence": profile.get("confidence"),
+                    "ai_generation_status": profile.get("ai_generation_status"),
+                    "production_steps": len(content_profile.get("production_route") or []),
+                },
+            )
 
         if _cancelled(run):
             _finish_cancelled(run)
@@ -232,6 +260,7 @@ def process_run(run_id: int) -> ResearchRun:
                         depth=run.depth,
                         seed_titles=seed_titles,
                         run=run,
+                        content_profile=content_profile,
                     )
                 except (AIServiceUnavailable, AIResponseError):
                     emit_event(
@@ -247,6 +276,12 @@ def process_run(run_id: int) -> ResearchRun:
                         f"模型补充 {len(extra_queries)} 条跨语言检索",
                         "这些只是查询词，不是事实或结论；所有命中结果仍要打开正文核验。",
                     )
+            if content_profile and content_profile.get("profile", {}).get("key") in {"2d_aigc", "2d_animation"}:
+                profile_queries = [
+                    "2D AI animation ComfyUI Seedance workflow",
+                    "AI animation first last frame workflow cost",
+                ]
+                extra_queries = list(dict.fromkeys(extra_queries + profile_queries))
             discovery = discover_search_candidates(
                 run.project.input_text,
                 run.project.category,
@@ -400,8 +435,14 @@ def process_run(run_id: int) -> ResearchRun:
                 run.save(update_fields=["model_used"])
                 report_data = reference_report_data
             else:
-                report_data = synthesize_report(run)
-            verdict = persist_report(run, report_data)
+                report_data = synthesize_report(run, content_profile=content_profile)
+            if content_profile:
+                report_data = apply_content_profile(report_data, content_profile)
+            verdict = persist_report(
+                run,
+                report_data,
+                evidence_items_override=reference_evidence_items if reference_report_data else None,
+            )
             run.refresh_from_db()
             run.status = ResearchRun.Status.COMPLETED
             run.progress = 100

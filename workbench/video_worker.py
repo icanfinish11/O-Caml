@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import tempfile
 from pathlib import Path
@@ -41,7 +42,7 @@ def run_asr(media_path: str, output_path: str, model_path: str, cpu_threads: int
     Path(output_path).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
-def run_ocr(media_path: str, output_path: str, max_frames: int) -> None:
+def run_ocr(media_path: str, output_path: str, max_frames: int, vision_frames: int = 6) -> None:
     import cv2
     import numpy as np
     from rapidocr import RapidOCR
@@ -118,14 +119,61 @@ def run_ocr(media_path: str, output_path: str, max_frames: int) -> None:
             break
         selected_indices.add(index)
     selected_times = sorted(candidates[index]["time"] for index in selected_indices)
+    vision_frames = max(1, min(vision_frames, len(selected_times) or 1))
+    if len(selected_times) <= vision_frames:
+        vision_indices = set(range(len(selected_times)))
+    elif vision_frames == 1:
+        vision_indices = {len(selected_times) // 2}
+    else:
+        vision_indices = {
+            round(index * (len(selected_times) - 1) / (vision_frames - 1))
+            for index in range(vision_frames)
+        }
     engine = RapidOCR()
     rows = []
+    frame_samples = []
+    visual_metrics = []
     with tempfile.TemporaryDirectory(prefix="ocaml-ocr-") as temp_dir:
         for index, timestamp in enumerate(selected_times):
             cap.set(cv2.CAP_PROP_POS_MSEC, timestamp * 1000)
             ok, frame = cap.read()
             if not ok:
                 continue
+            height, width = frame.shape[:2]
+            metric_frame = cv2.resize(frame, (64, 36), interpolation=cv2.INTER_AREA)
+            hsv = cv2.cvtColor(metric_frame, cv2.COLOR_BGR2HSV)
+            gray = cv2.cvtColor(metric_frame, cv2.COLOR_BGR2GRAY)
+            edges = cv2.Canny(gray, 70, 160)
+            visual_metrics.append(
+                {
+                    "time": round(timestamp, 2),
+                    "width": width,
+                    "height": height,
+                    "brightness": round(float(gray.mean()), 2),
+                    "saturation": round(float(hsv[:, :, 1].mean()), 2),
+                    "edge_density": round(float((edges > 0).mean()), 4),
+                }
+            )
+            if index in vision_indices:
+                scale = min(1.0, 512.0 / max(width, height))
+                sample_frame = (
+                    cv2.resize(frame, (max(1, int(width * scale)), max(1, int(height * scale))), interpolation=cv2.INTER_AREA)
+                    if scale < 1.0
+                    else frame
+                )
+                sample_ok, sample_encoded = cv2.imencode(
+                    ".jpg", sample_frame, [cv2.IMWRITE_JPEG_QUALITY, 75]
+                )
+                if sample_ok:
+                    encoded_data = base64.b64encode(sample_encoded.tobytes()).decode("ascii")
+                    frame_samples.append(
+                        {
+                            "time": round(timestamp, 2),
+                            "width": int(sample_frame.shape[1]),
+                            "height": int(sample_frame.shape[0]),
+                            "data_url": f"data:image/jpeg;base64,{encoded_data}",
+                        }
+                    )
             encoded_ok, encoded = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 82])
             if not encoded_ok:
                 continue
@@ -157,6 +205,8 @@ def run_ocr(media_path: str, output_path: str, max_frames: int) -> None:
         "sampled_frames": len(selected_times),
         "frames_with_text": len(rows),
         "rows": rows,
+        "frame_samples": frame_samples,
+        "visual_metrics": visual_metrics,
         "sampling": {
             "mode": "adaptive_change_plus_uniform",
             "scanned_frames": len(candidates),
@@ -200,6 +250,7 @@ def main() -> None:
     ocr.add_argument("media_path")
     ocr.add_argument("output_path")
     ocr.add_argument("--max-frames", type=int, default=16)
+    ocr.add_argument("--vision-frames", type=int, default=6)
     probe = subparsers.add_parser("probe")
     probe.add_argument("media_path")
     probe.add_argument("output_path")
@@ -207,7 +258,7 @@ def main() -> None:
     if args.command == "asr":
         run_asr(args.media_path, args.output_path, args.model_path, args.threads, args.max_duration)
     elif args.command == "ocr":
-        run_ocr(args.media_path, args.output_path, args.max_frames)
+        run_ocr(args.media_path, args.output_path, args.max_frames, args.vision_frames)
     else:
         run_probe(args.media_path, args.output_path)
 

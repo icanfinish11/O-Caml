@@ -329,6 +329,8 @@ def document_from_video_extraction(
             "transcript_coverage": extraction.transcript_coverage,
             "transcript_attempted": extraction.transcript_attempted,
             "ocr_attempted": extraction.ocr_attempted,
+            "visual_analysis": extraction.visual_analysis,
+            "visual_metrics": extraction.visual_metrics,
             "attempts": extraction.attempts,
             "content_ready": True,
             "uploaded": not bool(url),
@@ -517,6 +519,7 @@ def ingest_url(
     url: str,
     session: requests.Session | None = None,
     extract_video: bool = True,
+    run=None,
 ) -> SourceDocument:
     session = session or requests.Session()
     video_requested = is_video_url(url)
@@ -534,7 +537,7 @@ def ingest_url(
     if video_requested:
         if extract_video:
             try:
-                extraction = extract_video_content_url(url)
+                extraction = extract_video_content_url(url, run=run)
                 return document_from_video_extraction(extraction, source_url=url)
             except VideoContentUnavailable:
                 raise
@@ -566,13 +569,14 @@ def fetch_source_documents(
     max_sources: int | None = None,
     on_progress: Callable[[int, str, SourceDocument | None, str], None] | None = None,
     extract_video: bool = True,
+    run=None,
 ) -> list[SourceDocument]:
     max_sources = min(max_sources or settings.RESEARCH_MAX_SOURCES, settings.RESEARCH_MAX_SOURCES)
     session = requests.Session()
     documents: list[SourceDocument] = []
     for index, url in enumerate(urls[:max_sources], start=1):
         try:
-            document = ingest_url(url, session=session, extract_video=extract_video)
+            document = ingest_url(url, session=session, extract_video=extract_video, run=run)
             documents.append(document)
             if on_progress:
                 on_progress(index, url, document, "")

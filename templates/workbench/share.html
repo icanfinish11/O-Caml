@@ -17,7 +17,8 @@
 
   {% if snapshot.verdict.deep_analysis %}
   <section class="public-section">
-    <div class="section-heading"><span class="mono">CORE</span><div><h2>能力与技术栈</h2><p>核心拆解；外部材料只作辅助证据。</p></div></div>
+    <div class="section-heading"><span class="mono">CORE</span><div><h2>作品判断、制作流程、能力与技术栈</h2><p>先判断作品类型，再推演流程；核心拆解，外部材料只作辅助证据。</p></div></div>
+    {% include "workbench/_analysis_profile.html" with deep=snapshot.verdict.deep_analysis %}
     {% if snapshot.verdict.deep_analysis.auxiliary_role %}<div class="auxiliary-role"><strong>辅助证据的角色</strong><span>{{ snapshot.verdict.deep_analysis.auxiliary_role }}</span></div>{% endif %}
     {% if snapshot.verdict.deep_analysis.capability_stack %}<div class="capability-table-wrap"><table class="capability-table"><thead><tr><th>能力层</th><th>必须掌握的能力</th><th>对应技术栈</th><th>验收标准</th></tr></thead><tbody>{% for row in snapshot.verdict.deep_analysis.capability_stack %}<tr><td><strong>{{ row.layer }}</strong></td><td>{{ row.capability }}</td><td>{{ row.stack }}</td><td>{{ row.acceptance }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
     {% if snapshot.verdict.deep_analysis.learning_order %}<div class="learning-block"><h3>建议学习与实践顺序</h3><ol class="learning-order">{% for item in snapshot.verdict.deep_analysis.learning_order %}<li><strong>{{ item.title }}</strong><p>{{ item.detail }}</p></li>{% endfor %}</ol></div>{% endif %}

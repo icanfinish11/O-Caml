@@ -1,0 +1,68 @@
+{% if deep.content_profile %}
+<div class="content-profile-card">
+  <div class="content-profile-head">
+    <div>
+      <span class="eyebrow">作品判断</span>
+      <h3>{{ deep.content_profile.label }}</h3>
+    </div>
+    <div class="profile-badges">
+      <span>品类置信 {{ deep.content_profile.confidence_label }}</span>
+      <span>AI 生成 {{ deep.content_profile.ai_generation_label }}</span>
+    </div>
+  </div>
+  <p class="content-profile-summary">{{ deep.content_profile.summary }}</p>
+  {% if deep.content_profile.evidence_basis %}
+  <div class="profile-basis-grid">
+    {% for item in deep.content_profile.evidence_basis %}
+    <div class="profile-basis-item weight-{{ item.weight }}">
+      <strong>{{ item.source }}</strong>
+      <p>{{ item.finding }}</p>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if deep.content_profile.limitations %}
+  <div class="profile-limits"><strong>判断边界</strong><span>{{ deep.content_profile.limitations|join:'；' }}</span></div>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if deep.production_route %}
+<div class="production-route-block">
+  <h3>从作品品类推演制作流程</h3>
+  <p class="route-intro">先按作品类型确定生产顺序，再把作者已确认的工具和同品类候选工具分开使用。</p>
+  <div class="route-list">
+    {% for step in deep.production_route %}
+    <article class="route-step">
+      <div class="route-index mono">{{ forloop.counter|stringformat:'02d' }}</div>
+      <div class="route-main">
+        <div class="route-title"><h4>{{ step.stage }}</h4><span>{{ step.basis }}</span></div>
+        <p class="route-goal">{{ step.goal }}</p>
+        <dl class="route-details">
+          <div><dt>具体做法</dt><dd>{{ step.workflow }}</dd></div>
+          <div><dt>技术栈</dt><dd>{{ step.stack }}</dd></div>
+          <div><dt>产物</dt><dd>{{ step.output }}</dd></div>
+          <div><dt>验收</dt><dd>{{ step.acceptance }}</dd></div>
+        </dl>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% if deep.toolchain %}
+<div class="toolchain-block">
+  <h3>工具链与确认状态</h3>
+  <div class="capability-table-wrap">
+    <table class="capability-table toolchain-table">
+      <thead><tr><th>用途</th><th>工具</th><th>状态</th><th>使用边界</th></tr></thead>
+      <tbody>
+        {% for row in deep.toolchain %}
+        <tr><td><strong>{{ row.role }}</strong></td><td>{{ row.tools|join:' / ' }}</td><td>{{ row.certainty }}</td><td>{{ row.note }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}

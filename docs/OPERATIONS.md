@@ -109,6 +109,7 @@ uv run python manage.py check
 - `DEEPSEEK_INPUT_COST_PER_M`、`DEEPSEEK_OUTPUT_COST_PER_M`：按供应商当前价格填写，单位为每百万 tokens；不填时只统计 tokens，不伪造人民币成本。
 - `RESEARCH_MAX_SOURCES`：单次任务最多打开的正文来源数，默认 8；建议不要在没有扩容的 2G 主机上盲目调高。
 - `WHISPER_MODEL_PATH`：faster-whisper-base 本地目录，服务器默认 `/srv/ocaml/models/faster-whisper-base`。
+- `VIDEO_VISION_MAX_FRAMES`：单次视频任务发送给多模态视觉模型的均匀抽样帧数，默认 6；该请求复用 `DEEPSEEK_API_KEY` 与 `DEEPSEEK_MODEL`。
 - `VIDEO_DOWNLOAD_MAX_ATTEMPTS`、`VIDEO_RETRY_BACKOFF_SECONDS`：视频平台瞬时故障重试次数与初始退避。
 - `YTDLP_COOKIES_FILE`：可选 Netscape Cookie 文件，权限应为 600，不提交仓库；仅使用本人已授权账号。
 - `YTDLP_PROXY`：可选合法代理地址；当前云服务器出口被 Bilibili 412 风控时，换网络/代理是最直接的恢复方式。
