@@ -150,6 +150,17 @@ def freeze_report_snapshot(run) -> dict:
                 "excerpt": item.excerpt,
                 "locator": item.locator,
                 "is_lead": item.source_type == "search_snippet",
+                "visuals": [
+                    {
+                        "id": visual.pk,
+                        "time_label": visual.time_label,
+                        "timestamp_seconds": visual.timestamp_seconds,
+                        "width": visual.width,
+                        "height": visual.height,
+                        "caption": visual.caption,
+                    }
+                    for visual in list(item.visuals.all())[:4]
+                ],
             }
             for item in run.evidence_items.all()
         ],

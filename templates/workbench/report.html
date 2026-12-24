@@ -132,6 +132,30 @@
               {% if item.url %}<a class="source-link" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">查看原始来源 <span aria-hidden="true">↗</span></a>{% endif %}
               <details class="excerpt-details"><summary>查看证据摘录</summary><blockquote>{{ item.excerpt }}</blockquote></details>
             </div>
+            {% with visuals=item.visuals.all %}
+            <div class="evidence-visual-panel">
+              {% if visuals %}
+              <div class="evidence-frame-grid">
+                {% for visual in visuals|slice:':4' %}
+                <a href="{% url 'workbench:evidence_visual' visual.pk %}" target="_blank" rel="noopener" title="{{ visual.caption }} · 点击查看原图">
+                  <img src="{% url 'workbench:evidence_visual' visual.pk %}" loading="lazy" decoding="async" width="{{ visual.width }}" height="{{ visual.height }}" alt="{{ visual.caption }}">
+                  <span class="visual-time mono">{{ visual.time_label }}</span>
+                </a>
+                {% endfor %}
+              </div>
+              {% if item.url %}<a class="visual-source-jump" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.publisher|default:'原始来源' }} ↗</a>{% endif %}
+              {% elif item.url %}
+              <a class="evidence-link-card" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">
+                <span class="link-kicker mono">SOURCE LINK</span>
+                <strong>{{ item.publisher|default:'原始来源' }}</strong>
+                <small>{{ item.title|truncatechars:34 }}</small>
+                <b>打开原始来源 ↗</b>
+              </a>
+              {% else %}
+              <div class="evidence-no-visual"><span class="mono">TEXT ONLY</span><p>没有可用图片或外链，保留文字摘录与来源定位。</p></div>
+              {% endif %}
+            </div>
+            {% endwith %}
           </article>
           {% endfor %}
         </div>

@@ -7,7 +7,7 @@ import json
 import logging
 import re
 import socket
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone as dt_timezone
 from typing import Callable
 from urllib.parse import parse_qs, urljoin, urlparse
@@ -40,6 +40,7 @@ class SourceDocument:
     independence_key: str
     is_direct: bool
     metadata: dict
+    visual_frames: list[dict] = field(default_factory=list, repr=False, compare=False)
 
     @property
     def content_hash(self) -> str:
@@ -48,6 +49,7 @@ class SourceDocument:
 
     def as_evidence_kwargs(self) -> dict:
         data = asdict(self)
+        data.pop("visual_frames", None)
         data["content_hash"] = self.content_hash
         return data
 
@@ -319,6 +321,7 @@ def document_from_video_extraction(
         locator=f"video-content;method={extraction.method};duration={extraction.duration:.1f}s",
         independence_key=key,
         is_direct=True,
+        visual_frames=extraction.visual_frames,
         metadata={
             "duration": extraction.duration,
             "method": extraction.method,

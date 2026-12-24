@@ -72,6 +72,7 @@ class VideoExtraction:
     ocr_rows: list[dict] = field(default_factory=list)
     visual_analysis: dict = field(default_factory=dict)
     visual_metrics: list[dict] = field(default_factory=list)
+    visual_frames: list[dict] = field(default_factory=list, repr=False)
     transcript_chars: int = 0
     ocr_unique_chars: int = 0
     transcript_coverage: float = 0.0
@@ -358,6 +359,21 @@ def _analyze_visual_frames(
         "sample_times": [float(item.get("time") or 0) for item in samples],
         "model": result.model,
     }, metrics
+
+
+def _select_persistable_frames(ocr_payload: dict) -> list[dict]:
+    samples = [
+        item
+        for item in (ocr_payload.get("frame_samples") or [])
+        if isinstance(item, dict) and str(item.get("data_url") or "").startswith("data:image/jpeg;base64,")
+    ]
+    limit = max(1, min(int(getattr(settings, "EVIDENCE_VISUAL_MAX_FRAMES", 4)), 6))
+    if len(samples) <= limit:
+        return samples
+    if limit == 1:
+        return [samples[len(samples) // 2]]
+    indices = {round(index * (len(samples) - 1) / (limit - 1)) for index in range(limit)}
+    return [samples[index] for index in sorted(indices)]
 
 
 def _ytdlp_base() -> list[str]:
@@ -666,6 +682,7 @@ def _build_extraction(
     ocr_rows: list[dict] | None = None,
     visual_analysis: dict | None = None,
     visual_metrics: list[dict] | None = None,
+    visual_frames: list[dict] | None = None,
     attempts: list[str] | None = None,
     original_name: str = "",
     transcript_attempted: bool = False,
@@ -675,6 +692,7 @@ def _build_extraction(
     ocr_rows = ocr_rows or []
     visual_analysis = visual_analysis or {}
     visual_metrics = visual_metrics or []
+    visual_frames = visual_frames or []
     _, transcript_chars, coverage = _evaluate_transcript(transcript_rows, duration)
     _, ocr_chars = _evaluate_ocr(ocr_rows)
     return VideoExtraction(
@@ -689,6 +707,7 @@ def _build_extraction(
         ocr_rows=ocr_rows,
         visual_analysis=visual_analysis,
         visual_metrics=visual_metrics,
+        visual_frames=visual_frames,
         transcript_chars=transcript_chars,
         ocr_unique_chars=ocr_chars,
         transcript_coverage=coverage,
@@ -738,6 +757,7 @@ def extract_video_content_url(url: str, run=None, source_context: str = "") -> V
         ocr_rows: list[dict] = []
         visual_analysis: dict = {"status": "unavailable", "reason": "未取得可分析视频帧"}
         visual_metrics: list[dict] = []
+        visual_frames: list[dict] = []
         transcript_method = ""
         transcript_attempted = False
         ocr_attempted = False
@@ -802,6 +822,7 @@ def extract_video_content_url(url: str, run=None, source_context: str = "") -> V
                 ocr = {}
             if ocr:
                 ocr_rows = ocr.get("rows") or []
+                visual_frames = _select_persistable_frames(ocr)
                 _, ocr_chars = _evaluate_ocr(ocr_rows)
                 attempts.append(f"关键帧 OCR：{ocr.get('frames_with_text', 0)} 帧有字，{ocr_chars} 个独立字")
                 visual_analysis, visual_metrics = _analyze_visual_frames(
@@ -845,6 +866,7 @@ def extract_video_content_url(url: str, run=None, source_context: str = "") -> V
             ocr_rows=ocr_rows,
             visual_analysis=visual_analysis,
             visual_metrics=visual_metrics,
+            visual_frames=visual_frames,
             attempts=attempts,
             transcript_attempted=transcript_attempted,
             ocr_attempted=ocr_attempted,
@@ -870,6 +892,7 @@ def extract_video_content_local(
         ocr_rows: list[dict] = []
         visual_analysis: dict = {"status": "unavailable", "reason": "上传材料不含可分析视频帧"}
         visual_metrics: list[dict] = []
+        visual_frames: list[dict] = []
         language = ""
         language_probability = 0.0
         transcript_attempted = bool(probe.get("has_audio"))
@@ -896,6 +919,7 @@ def extract_video_content_local(
                 ocr = {}
             if ocr:
                 ocr_rows = ocr.get("rows") or []
+                visual_frames = _select_persistable_frames(ocr)
                 _, ocr_chars = _evaluate_ocr(ocr_rows)
                 attempts.append(f"上传媒体 OCR：{ocr.get('frames_with_text', 0)} 帧有字，{ocr_chars} 个独立字")
                 visual_analysis, visual_metrics = _analyze_visual_frames(
@@ -939,6 +963,7 @@ def extract_video_content_local(
             ocr_rows=ocr_rows,
             visual_analysis=visual_analysis,
             visual_metrics=visual_metrics,
+            visual_frames=visual_frames,
             attempts=attempts,
             original_name=original_name,
             transcript_attempted=transcript_attempted,

@@ -14,6 +14,7 @@ from workbench.models import Evidence, Project, ProjectUpload, ResearchEvent, Re
 from . import sources as source_service
 from .ai import AIResponseError, AIServiceUnavailable
 from .content_analysis import apply_content_profile, build_content_profile
+from .evidence_visuals import save_visual_frames
 from .query_planning import plan_ai_search_queries
 from .reporting import evaluate_evidence_gate, persist_report, synthesize_report
 from .search import SearchCandidate, canonical_url, discover_search_candidates
@@ -141,7 +142,8 @@ def process_run(run_id: int) -> ResearchRun:
                 f"{upload.pk}:{upload.original_name}:{local_path}".encode("utf-8")
             ).hexdigest()[:20]
             document = source_service.document_from_video_extraction(extraction, independence_key=upload_key)
-            Evidence.objects.create(run=run, **document.as_evidence_kwargs())
+            upload_evidence = Evidence.objects.create(run=run, **document.as_evidence_kwargs())
+            save_visual_frames(upload_evidence, extraction.visual_frames)
             documents.append(document)
             upload.processed_at = timezone.now()
             upload.save(update_fields=["processed_at"])
@@ -191,7 +193,8 @@ def process_run(run_id: int) -> ResearchRun:
 
             def handle_progress(index: int, url: str, document: SourceDocument | None, error: str) -> None:
                 if document:
-                    Evidence.objects.create(run=run, **document.as_evidence_kwargs())
+                    evidence_item = Evidence.objects.create(run=run, **document.as_evidence_kwargs())
+                    save_visual_frames(evidence_item, document.visual_frames)
                     documents.append(document)
                     emit_event(
                         run,

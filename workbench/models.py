@@ -9,12 +9,15 @@ from decimal import Decimal
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import models
-from django.db.models.signals import post_save
+from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 from django.urls import reverse
 from django.utils import timezone
 
 from .storage import PrivateUploadStorage
+
+
+private_upload_storage = PrivateUploadStorage()
 
 
 class UserProfile(models.Model):
@@ -254,6 +257,36 @@ class Evidence(models.Model):
         ordering = ["tier", "created_at"]
 
 
+def private_evidence_visual_path(instance, filename: str) -> str:
+    return f"evidence/{instance.evidence_id}/{uuid.uuid4().hex}.jpg"
+
+
+class EvidenceVisual(models.Model):
+    evidence = models.ForeignKey(Evidence, on_delete=models.CASCADE, related_name="visuals")
+    image = models.FileField(upload_to=private_evidence_visual_path, storage=private_upload_storage)
+    timestamp_seconds = models.FloatField(default=0)
+    width = models.PositiveSmallIntegerField(default=0)
+    height = models.PositiveSmallIntegerField(default=0)
+    order = models.PositiveSmallIntegerField(default=0)
+    content_hash = models.CharField(max_length=64, blank=True)
+    caption = models.CharField(max_length=160, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["order", "timestamp_seconds", "id"]
+
+    @property
+    def time_label(self) -> str:
+        seconds = max(0, int(self.timestamp_seconds or 0))
+        return f"{seconds // 60:02d}:{seconds % 60:02d}"
+
+
+@receiver(post_delete, sender=EvidenceVisual)
+def delete_evidence_visual_file(sender, instance, **kwargs):
+    if instance.image:
+        instance.image.delete(save=False)
+
+
 class Claim(models.Model):
     class Status(models.TextChoices):
         SUPPORTED = "supported", "有证据支持"
@@ -334,9 +367,6 @@ class MinimumPath(models.Model):
 def private_upload_path(instance, filename: str) -> str:
     suffix = "." + filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     return f"{instance.project_id}/{uuid.uuid4().hex}{suffix}"
-
-
-private_upload_storage = PrivateUploadStorage()
 
 
 class ProjectUpload(models.Model):

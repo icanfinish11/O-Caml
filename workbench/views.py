@@ -11,7 +11,7 @@ from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.auth.models import User
 from django.db import connection
 from django.db.models import Count, Sum
-from django.http import Http404, JsonResponse
+from django.http import FileResponse, Http404, HttpResponseNotModified, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -33,6 +33,7 @@ from .models import (
     DataSourceConfig,
     Debrief,
     Evidence,
+    EvidenceVisual,
     InviteCode,
     PracticeRecord,
     Project,
@@ -281,7 +282,7 @@ def project_detail(request, pk: int):
     verdict = getattr(latest, "verdict", None)
     path = getattr(latest, "minimum_path", None)
     claims = list(latest.claims.prefetch_related("supporting_evidence", "opposing_evidence"))
-    evidence = list(latest.evidence_items.all())
+    evidence = list(latest.evidence_items.prefetch_related("visuals"))
     practices = list(project.practices.select_related("debrief").order_by("-created_at"))
     share_links = list(
         project.share_links.filter(revoked_at__isnull=True).select_related("run").order_by("-created_at")[:5]
@@ -415,6 +416,50 @@ def share_view(request, token: str):
     if not share.is_valid:
         raise Http404("分享链接已失效。")
     return render(request, "workbench/share.html", {"share": share, "snapshot": share.snapshot})
+
+
+def _evidence_visual_response(request, visual: EvidenceVisual, cache_control: str):
+    if not visual.image:
+        raise Http404("证据图片不存在。")
+    etag_value = (visual.content_hash or f"{visual.pk}-{visual.image.name}")[:48]
+    etag = f'"{etag_value}"'
+    if request.headers.get("If-None-Match") == etag:
+        response = HttpResponseNotModified()
+    else:
+        response = FileResponse(
+            visual.image.open("rb"),
+            content_type="image/jpeg",
+            filename=f"evidence-frame-{visual.pk}.jpg",
+        )
+    response["Cache-Control"] = cache_control
+    response["ETag"] = etag
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@login_required
+@require_GET
+def evidence_visual(request, pk: int):
+    visual = get_object_or_404(
+        EvidenceVisual.objects.select_related("evidence__run__project"),
+        pk=pk,
+    )
+    if visual.evidence.run.project.owner_id != request.user.pk:
+        raise Http404("证据图片不存在。")
+    return _evidence_visual_response(request, visual, "private, max-age=86400")
+
+
+@require_GET
+def share_visual(request, token: str, pk: int):
+    share = get_object_or_404(ShareLink, token=token)
+    if not share.is_valid:
+        raise Http404("分享链接已失效。")
+    visual = get_object_or_404(
+        EvidenceVisual.objects.select_related("evidence"),
+        pk=pk,
+        evidence__run_id=share.run_id,
+    )
+    return _evidence_visual_response(request, visual, "private, max-age=3600")
 
 
 @login_required
