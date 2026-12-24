@@ -8,7 +8,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 
 from workbench.models import Evidence, Project, ProjectUpload, ResearchRun
-from workbench.services.ai import AIJSONResult, chat_json
+from workbench.services.ai import AIJSONResult, AIResponseError, chat_json
 from workbench.services.content_analysis import build_content_profile
 from workbench.services.research import process_run
 from workbench.services.search import SearchDiscovery
@@ -104,6 +104,48 @@ class MultimodalRequestTests(TestCase):
         self.assertEqual(analysis["ai_generation"]["status"], "uncertain")
         self.assertIn("无法排除 AI", analysis["ai_generation"]["caveat"])
 
+    @override_settings(DEEPSEEK_API_KEY="test-key")
+    @patch("workbench.services.ai.chat_json")
+    def test_visual_length_failure_retries_with_three_representative_frames(self, mocked_chat):
+        success = AIJSONResult(
+            data={
+                "summary": "二维动画人物、歌词字幕和字卡。",
+                "medium": "2d_animation",
+                "genre": "MV",
+                "visual_style": "2D动画",
+                "ai_generation": {
+                    "status": "uncertain",
+                    "confidence": "low",
+                    "signals": ["仅凭成片无法确认"],
+                    "caveat": "缺作者说明",
+                },
+                "visible_content": ["人物"],
+                "production_signals": [],
+                "likely_steps": ["剪辑"],
+            },
+            model="deepseek-flash",
+            prompt_tokens=100,
+            completion_tokens=20,
+            latency_ms=10,
+            estimated_cost=Decimal("0"),
+        )
+        mocked_chat.side_effect = [AIResponseError("模型输出达到长度上限。"), success]
+        frames = [
+            {"time": float(index), "data_url": f"data:image/jpeg;base64,AAAA{index}"}
+            for index in range(6)
+        ]
+        analysis, _ = _analyze_visual_frames(
+            {"frame_samples": frames},
+            title="样片",
+            publisher="用户上传",
+            duration=40,
+        )
+        self.assertEqual(analysis["status"], "completed")
+        self.assertEqual(mocked_chat.call_count, 2)
+        self.assertEqual(len(mocked_chat.call_args_list[1].kwargs["image_data_urls"]), 3)
+        self.assertEqual(mocked_chat.call_args_list[0].kwargs["max_tokens"], 7500)
+        self.assertEqual(mocked_chat.call_args_list[1].kwargs["max_tokens"], 7000)
+
 
 @override_settings(DEEPSEEK_API_KEY="")
 class ContentProfileAndPipelineTests(TestCase):
@@ -136,6 +178,25 @@ class ContentProfileAndPipelineTests(TestCase):
         self.assertTrue(any("抽卡" in stage for stage in stages))
         self.assertIn("Seedance", bundle["production_route"][3]["stack"])
         self.assertTrue(any("候选路线" in item for item in profile["limitations"]))
+
+    def test_hex_url_parameter_does_not_trigger_3d_classification(self):
+        run = make_run(self.user)
+        run.project.input_text = "https://www.bilibili.com/video/BV1rpUVzyENc?vd_source=e0bf687488b88a823d0874722e45de74"
+        run.project.input_urls = [run.project.input_text]
+        run.project.save(update_fields=["input_text", "input_urls"])
+        extraction = VideoExtraction(
+            title="实测视频",
+            source_url="",
+            publisher="用户上传",
+            duration=42.9,
+            method="ocr",
+            ocr_rows=[{"time": 2, "texts": ["今晚要不要去看初雪"]}],
+        )
+        document = document_from_video_extraction(extraction, independence_key="upload:no-vision")
+        Evidence.objects.create(run=run, **document.as_evidence_kwargs())
+        profile = build_content_profile(run)["profile"]
+        self.assertNotEqual(profile["key"], "3d_animation")
+        self.assertNotIn("3D", profile["label"])
 
     @patch("workbench.services.reporting.chat_json")
     @patch("workbench.services.research.discover_search_candidates")

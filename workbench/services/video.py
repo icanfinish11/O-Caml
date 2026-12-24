@@ -262,28 +262,51 @@ def _analyze_visual_frames(
     if not settings.DEEPSEEK_API_KEY:
         return {"status": "unavailable", "reason": "未配置视觉模型 API"}, metrics
 
-    time_labels = ", ".join(f"{float(item.get('time') or 0):.1f}s" for item in samples)
-    user_prompt = f"""请分析这 {len(image_urls)} 张视频抽样帧。它们按时间顺序来自同一支视频，对应时间约为：{time_labels}。
+    def build_user_prompt(sample_subset: list[dict], urls: list[str]) -> str:
+        time_labels = ", ".join(f"{float(item.get('time') or 0):.1f}s" for item in sample_subset)
+        return f"""请分析这 {len(urls)} 张视频抽样帧。它们按时间顺序来自同一支视频，对应时间约为：{time_labels}。
 视频标题：{title[:200]}
 发布者：{publisher[:120]}
 时长：{duration:.1f} 秒
 可用元数据与文字稿（仅作线索，可能是空或错误）：{(source_hints or '无')[:1600]}
 
 请先判断作品媒介与体裁，再判断 AI 生成迹象和可能制作流程。不要把字幕或 OCR 文字误当成视频主体。
+输出必须紧凑：每个列表最多 4 项，每项不超过 40 个汉字，不要反复解释。
 严格返回以下 JSON 结构：
 {json.dumps(_vision_schema(), ensure_ascii=False)}"""
+
+    user_prompt = build_user_prompt(samples, image_urls)
     try:
         from .ai import AIResponseError, AIServiceUnavailable, accumulate_ai_usage, chat_json
 
-        result = chat_json(
-            system_prompt=VISION_SYSTEM_PROMPT,
-            user_prompt=user_prompt,
-            operation="video_frame_analysis",
-            run=run,
-            max_tokens=5000,
-            temperature=0.1,
-            image_data_urls=image_urls,
-        )
+        try:
+            result = chat_json(
+                system_prompt=VISION_SYSTEM_PROMPT,
+                user_prompt=user_prompt,
+                operation="video_frame_analysis",
+                run=run,
+                max_tokens=7500,
+                temperature=0.1,
+                image_data_urls=image_urls,
+            )
+        except AIResponseError as exc:
+            if "长度上限" not in str(exc) or len(samples) <= 3:
+                raise
+            retry_samples = [samples[0], samples[len(samples) // 2], samples[-1]]
+            retry_urls = [
+                str(item.get("data_url") or "")
+                for item in retry_samples
+                if str(item.get("data_url") or "").startswith("data:image/")
+            ]
+            result = chat_json(
+                system_prompt=VISION_SYSTEM_PROMPT,
+                user_prompt=build_user_prompt(retry_samples, retry_urls),
+                operation="video_frame_analysis_retry",
+                run=run,
+                max_tokens=7000,
+                temperature=0.1,
+                image_data_urls=retry_urls,
+            )
         accumulate_ai_usage(run, result)
         data = result.data
     except (AIResponseError, AIServiceUnavailable) as exc:

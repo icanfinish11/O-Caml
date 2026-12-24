@@ -22,8 +22,8 @@ AI_SIGNAL_RE = re.compile(
     r"aigc|ai\s*生成|ai\s*视频|ai\s*动画|生成式视频|文生视频|图生视频|首尾帧|抽卡|数字人|可灵|kling|seedance|sora|runway|veo|comfyui|stable\s*diffusion|midjourney",
     re.I,
 )
-TWO_D_RE = re.compile(r"2d|二维|日系|二次元|动漫|插画|赛璐璐|手绘|动画短片|动画mv|anime", re.I)
-THREE_D_RE = re.compile(r"3d|三维|三渲二|blender|c4d|maya|unreal|虚幻|建模", re.I)
+TWO_D_RE = re.compile(r"(?<![0-9a-z])2d(?![0-9a-z])|二维|日系|二次元|动漫|插画|赛璐璐|手绘|动画短片|动画mv|anime", re.I)
+THREE_D_RE = re.compile(r"(?<![0-9a-z])3d(?![0-9a-z])|三维|三渲二|blender|c4d|maya|unreal|虚幻|建模", re.I)
 LIVE_RE = re.compile(r"实拍|真人|口播|vlog|探店|访谈|录播", re.I)
 MOTION_RE = re.compile(r"动态图形|信息图|数据可视化|ui\s*演示|mg动画|滑屏|课件|ppt", re.I)
 CONFIRMED_RE = re.compile(r"作者.{0,12}(确认|回复|说过|表示)|创作者.{0,12}(确认|回复|说过)|已确认|一手证实", re.I)
@@ -31,6 +31,10 @@ CONFIRMED_RE = re.compile(r"作者.{0,12}(确认|回复|说过|表示)|创作者
 
 def _safe_dict(value) -> dict:
     return value if isinstance(value, dict) else {}
+
+
+def _semantic_text(value: str) -> str:
+    return re.sub(r"https?://\S+", " ", value or "")
 
 
 def _collect_signals(run: ResearchRun) -> dict:
@@ -101,13 +105,14 @@ def _ai_evidence(signals: dict, chosen_visual: dict) -> tuple[str, str, list[str
     visual_ai = _safe_dict(chosen_visual.get("ai_generation"))
     visual_status = str(visual_ai.get("status") or "uncertain")
     visual_confidence = str(visual_ai.get("confidence") or "low")
-    text_ai = bool(AI_SIGNAL_RE.search(signals["text"] + "\n" + "\n".join(signals["tags"])))
+    semantic_text = _semantic_text(signals["text"] + "\n" + "\n".join(signals["tags"]))
+    text_ai = bool(AI_SIGNAL_RE.search(semantic_text))
     reasons = []
     if signals["confirmed_tools"]:
         reasons.append("作者或参考档案明确提到：" + "、".join(signals["confirmed_tools"][:6]))
     elif text_ai:
         matched = sorted(
-            {name for name, pattern in AI_TOOL_PATTERNS.items() if re.search(pattern, signals["text"], re.I)}
+            {name for name, pattern in AI_TOOL_PATTERNS.items() if re.search(pattern, semantic_text, re.I)}
         )
         reasons.append("标题、简介、标签或正文出现 AI 制作信号" + ("：" + "、".join(matched[:6]) if matched else ""))
     if visual_ai.get("signals"):
@@ -134,7 +139,7 @@ def _ai_evidence(signals: dict, chosen_visual: dict) -> tuple[str, str, list[str
 
 
 def _classify(signals: dict, medium: str, chosen_visual: dict, ai_status: str, ai_confidence: str) -> tuple[str, str, str, str]:
-    corpus = signals["text"] + "\n" + "\n".join(signals["tags"])
+    corpus = _semantic_text(signals["text"] + "\n" + "\n".join(signals["tags"]))
     is_two_d = medium == "2d_animation" or bool(TWO_D_RE.search(corpus))
     is_three_d = medium == "3d_animation" or bool(THREE_D_RE.search(corpus))
     is_live = medium == "live_action" or bool(LIVE_RE.search(corpus))
@@ -329,7 +334,7 @@ def build_content_profile(run: ResearchRun) -> dict:
                 "weight": "strong",
             }
         )
-    elif AI_SIGNAL_RE.search(signals["text"]):
+    elif AI_SIGNAL_RE.search(_semantic_text(signals["text"])):
         basis.append(
             {
                 "source": "正文/转写中的制作信号",
