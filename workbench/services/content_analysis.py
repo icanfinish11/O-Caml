@@ -146,7 +146,7 @@ def _classify(signals: dict, medium: str, chosen_visual: dict, ai_status: str, a
         confidence = "high" if ai_status == "confirmed" and ai_confidence == "high" else "medium"
         return "2d_aigc", label, confidence, genre or "动画短片/MV/剧情片段"
     if is_two_d:
-        return "2d_animation", "2D 动画视频（AIGC 来源待核验）", "medium" if medium == "2d_animation" else "low", genre or "2D 动画"
+        return "2d_animation", "2D AIGC 动画（同类型复现；原片来源待核验）", "medium" if medium == "2d_animation" else "low", genre or "2D 动画"
     if is_three_d:
         label = "3D AIGC 动画视频" if ai_status in {"confirmed", "likely"} else "3D 动画/建模视频"
         return "3d_aigc" if ai_status in {"confirmed", "likely"} else "3d_animation", label, "medium", genre or "3D 动画"
@@ -370,6 +370,7 @@ def build_content_profile(run: ResearchRun) -> dict:
         "confidence_label": confidence_label,
         "ai_generation_status": ai_status,
         "ai_generation_label": ai_label,
+        "route_family": "2d_aigc" if profile_key in {"2d_aigc", "2d_animation"} else profile_key,
         "summary": (
             f"根据已读取内容，初步判定为「{label}」（{confidence_label}置信，AI 生成状态：{ai_label}）。"
             + (f" 画面摘要：{str(chosen_visual.get('summary') or '')[:180]}" if chosen_visual else "")

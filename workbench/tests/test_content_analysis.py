@@ -126,7 +126,8 @@ class ContentProfileAndPipelineTests(TestCase):
         bundle = build_content_profile(run)
         profile = bundle["profile"]
         self.assertEqual(profile["key"], "2d_animation")
-        self.assertIn("2D 动画", profile["label"])
+        self.assertIn("2D AIGC", profile["label"])
+        self.assertEqual(profile["route_family"], "2d_aigc")
         self.assertEqual(profile["ai_generation_status"], "uncertain")
         self.assertTrue(any("抽样帧" in item["source"] for item in profile["evidence_basis"]))
         stages = [step["stage"] for step in bundle["production_route"]]
@@ -188,6 +189,7 @@ class ContentProfileAndPipelineTests(TestCase):
             self.assertGreaterEqual(len(deep["production_route"]), 5)
             prompt = report_chat.call_args.kwargs["user_prompt"]
             self.assertIn("<content_profile>", prompt)
-            self.assertIn("2D 动画", prompt)
+            self.assertIn("2D AIGC", prompt)
+            self.assertIn("不得取消或弱化这条复现路线", prompt)
         finally:
             material.file.delete(save=False)
